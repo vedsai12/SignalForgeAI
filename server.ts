@@ -441,7 +441,7 @@ function getGeminiClient(): GoogleGenAI {
   return aiClient;
 }
 
-async function startServer() {
+export async function createApp() {
   const app = express();
   const PORT = 3000;
 
@@ -885,9 +885,16 @@ Match this schema:
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`SignalForge AI Server listening at http://localhost:${PORT}`);
-  });
+  return app;
 }
 
-startServer();
+if (process.env.VERCEL !== '1') {
+  createApp().then(app => {
+    app.listen(3000, '0.0.0.0', () => {
+      console.log('SignalForge AI Server listening at http://localhost:3000');
+    });
+  }).catch(error => {
+    console.error('Failed to start SignalForge AI:', error);
+    process.exit(1);
+  });
+}
