@@ -2,7 +2,11 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { Competitor, BuyingSignal, IntelligenceLog, BattleCard, RealtimeFeedEvent } from '../types';
 
 export interface ResearchReport {
-  success: boolean;
+  id?: string;
+  competitorId?: string | null;
+  success?: boolean;
+  persisted?: boolean;
+  persistenceMessage?: string;
   company: string;
   url: string;
   title?: string;
@@ -14,6 +18,17 @@ export interface ResearchReport {
   evidence: string[];
   analyzedAt: string;
   source: string;
+  model?: string;
+}
+export interface SavedCompetitor {
+  id: string;
+  name: string;
+  website: string;
+  industry: string;
+  notes: string;
+  reportCount: number;
+  createdAt: string;
+  updatedAt: string;
 }
 export interface WorkspaceStatus {
   environment: string;
@@ -29,6 +44,8 @@ interface SignalContextProps {
   battleCards: BattleCard[];
   intelligenceLogs: IntelligenceLog[];
   alerts: RealtimeFeedEvent[];
+  savedCompetitors: SavedCompetitor[];
+  researchHistory: ResearchReport[];
   status: WorkspaceStatus | null;
   analyticsStats: any;
   loading: boolean;
@@ -39,17 +56,29 @@ interface SignalContextProps {
   errorMessage: string | null;
   latestResearch: ResearchReport | null;
   refreshData: () => Promise<void>;
+  refreshPersistentData: () => Promise<void>;
   runAiResearch: (competitor: string, website?: string) => Promise<{ success: boolean; warning?: string; report?: ResearchReport }>;
+  saveCompetitor: (input: { name: string; website: string; industry?: string; notes?: string }) => Promise<SavedCompetitor>;
+  updateSavedCompetitor: (id: string, input: { name?: string; website?: string; industry?: string; notes?: string }) => Promise<SavedCompetitor>;
+  deleteSavedCompetitor: (id: string) => Promise<void>;
+  deleteResearchReport: (id: string) => Promise<void>;
 }
 const SignalContext = createContext<SignalContextProps | undefined>(undefined);
 
-async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(path, { headers: { Accept: 'application/json' } });
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, { headers: { Accept: 'application/json', ...(init?.body ? { 'Content-Type': 'application/json' } : {}) }, ...init });
+  const raw = await response.text();
+  let payload: any = {};
+  try { payload = raw ? JSON.parse(raw) : {}; } catch { payload = { error: raw }; }
   if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.error || 'Request failed (' + response.status + ')');
+    const message = typeof payload.error === 'string' ? payload.error : payload.message || `Request failed (${response.status}).`;
+    throw new Error(message);
   }
-  return response.json();
+  return payload as T;
+}
+
+async function getJson<T>(path: string): Promise<T> {
+  return requestJson<T>(path);
 }
 
 export const SignalProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -58,6 +87,8 @@ export const SignalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [battleCards, setBattleCards] = useState<BattleCard[]>([]);
   const [intelligenceLogs, setIntelligenceLogs] = useState<IntelligenceLog[]>([]);
   const [alerts, setAlerts] = useState<RealtimeFeedEvent[]>([]);
+  const [savedCompetitors, setSavedCompetitors] = useState<SavedCompetitor[]>([]);
+  const [researchHistory, setResearchHistory] = useState<ResearchReport[]>([]);
   const [status, setStatus] = useState<WorkspaceStatus | null>(null);
   const [analyticsStats, setAnalyticsStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -68,6 +99,20 @@ export const SignalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [latestResearch, setLatestResearch] = useState<ResearchReport | null>(null);
   const firstLoad = useRef(true);
+
+  const refreshPersistentData = useCallback(async () => {
+    if (!status?.database?.configured) {
+      setSavedCompetitors([]);
+      setResearchHistory([]);
+      return;
+    }
+    const [saved, reports] = await Promise.all([
+      getJson<SavedCompetitor[]>('/api/saved-competitors'),
+      getJson<ResearchReport[]>('/api/research-reports')
+    ]);
+    setSavedCompetitors(saved);
+    setResearchHistory(reports);
+  }, [status?.database?.configured]);
 
   const refreshData = useCallback(async () => {
     if (firstLoad.current) setLoading(true);
@@ -93,6 +138,21 @@ export const SignalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       firstLoad.current = false;
       setLastUpdatedAt(new Date().toISOString());
       setErrorMessage(null);
+      if (results[0].database?.configured) {
+        try {
+          const [saved, reports] = await Promise.all([
+            getJson<SavedCompetitor[]>('/api/saved-competitors'),
+            getJson<ResearchReport[]>('/api/research-reports')
+          ]);
+          setSavedCompetitors(saved);
+          setResearchHistory(reports);
+        } catch (databaseError) {
+          setErrorMessage(databaseError instanceof Error ? databaseError.message : 'Database is configured but could not be reached.');
+        }
+      } else {
+        setSavedCompetitors([]);
+        setResearchHistory([]);
+      }
     } catch (error) {
       setApiHealthy(false);
       setErrorMessage(error instanceof Error ? error.message : 'Unable to reach the workspace API.');
@@ -109,33 +169,30 @@ export const SignalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const supplied = (website || '').trim() || (competitor.includes('.') ? competitor.trim() : '');
       if (!supplied) throw new Error('Enter the company website to run source-backed research.');
       const url = /^https?:\/\//i.test(supplied) ? supplied : 'https://' + supplied;
-      const response = await fetch('/api/agent/live-research', {
+      const payload = await requestJson<ResearchReport>('/api/agent/live-research', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ url })
       });
-      const responseText = await response.text();
-      let payload: any = {};
-      try { payload = responseText ? JSON.parse(responseText) : {}; }
-      catch { payload = { error: responseText || `Research request failed (HTTP ${response.status}).` }; }
-      const describe = (value: any, depth = 0): string => {
-        if (typeof value === 'string' && value.trim()) return value.trim();
-        if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-        if (value && typeof value === 'object' && depth < 4) {
-          for (const key of ['message', 'error_description', 'detail', 'details', 'reason', 'statusText', 'error']) {
-            const nested = describe(value[key], depth + 1);
-            if (nested) return nested;
-          }
-          const code = value.code ?? value.status ?? value.statusCode;
-          if (code !== undefined) return `Provider error (code ${code}).`;
-          try { return JSON.stringify(value); } catch { /* fall through */ }
+      if (payload?.success === false) throw new Error('The research provider did not return a successful result.');
+      setLatestResearch(payload);
+      if (payload.persisted && status?.database?.configured) {
+        try {
+          const [saved, reports] = await Promise.all([
+            getJson<SavedCompetitor[]>('/api/saved-competitors'),
+            getJson<ResearchReport[]>('/api/research-reports')
+          ]);
+          setSavedCompetitors(saved);
+          setResearchHistory(reports);
+        } catch (databaseError) {
+          const message = databaseError instanceof Error ? databaseError.message : 'The report was generated but could not be reloaded from storage.';
+          setErrorMessage(message);
+          return { success: true, warning: message, report: payload };
         }
-        return '';
-      };
-      if (!response.ok) throw new Error(describe(payload?.error ?? payload?.message ?? payload) || `Research request failed (HTTP ${response.status}).`);
-      if (payload?.success === false) throw new Error(describe(payload?.error ?? payload?.message) || 'The research provider did not return a successful result.');
-      setLatestResearch(payload as ResearchReport);
-      return { success: true, report: payload as ResearchReport };
+      } else if (status?.database?.configured && payload.persistenceMessage) {
+        setErrorMessage(payload.persistenceMessage);
+        return { success: true, warning: payload.persistenceMessage, report: payload };
+      }
+      return { success: true, report: payload };
     } catch (error) {
       const message = error instanceof Error ? error.message : (typeof error === 'string' ? error : 'Research could not be completed. Check the Vercel function logs for details.');
       setErrorMessage(message);
@@ -145,12 +202,34 @@ export const SignalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
+  const saveCompetitor = async (input: { name: string; website: string; industry?: string; notes?: string }) => {
+    const saved = await requestJson<SavedCompetitor>('/api/saved-competitors', { method: 'POST', body: JSON.stringify(input) });
+    setSavedCompetitors(current => [saved, ...current.filter(item => item.id !== saved.id)]);
+    return saved;
+  };
+
+  const updateSavedCompetitor = async (id: string, input: { name?: string; website?: string; industry?: string; notes?: string }) => {
+    const updated = await requestJson<SavedCompetitor>(`/api/saved-competitors/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(input) });
+    setSavedCompetitors(current => current.map(item => item.id === id ? updated : item));
+    return updated;
+  };
+
+  const deleteSavedCompetitor = async (id: string) => {
+    await requestJson(`/api/saved-competitors/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    setSavedCompetitors(current => current.filter(item => item.id !== id));
+  };
+
+  const deleteResearchReport = async (id: string) => {
+    await requestJson(`/api/research-reports/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    setResearchHistory(current => current.filter(item => item.id !== id));
+  };
+
   useEffect(() => { void refreshData(); }, [refreshData]);
 
   return <SignalContext.Provider value={{
-    competitors, buyingSignals, battleCards, intelligenceLogs, alerts, status, analyticsStats,
-    loading, refreshing, apiHealthy, lastUpdatedAt, researching, errorMessage, latestResearch,
-    refreshData, runAiResearch
+    competitors, buyingSignals, battleCards, intelligenceLogs, alerts, savedCompetitors, researchHistory,
+    status, analyticsStats, loading, refreshing, apiHealthy, lastUpdatedAt, researching, errorMessage, latestResearch,
+    refreshData, refreshPersistentData, runAiResearch, saveCompetitor, updateSavedCompetitor, deleteSavedCompetitor, deleteResearchReport
   }}>{children}</SignalContext.Provider>;
 };
 

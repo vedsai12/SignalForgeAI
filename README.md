@@ -22,7 +22,7 @@ The live capability in this preview is on-demand public-page research:
 3. Readable page text is extracted.
 4. Gemini returns structured analysis limited to the supplied page content, including evidence items.
 
-Research reports are held in the current browser session. They are not persisted to a database or shared between users.
+With Neon Postgres connected through Vercel Marketplace, successful research reports are persisted in `sf_research_reports`, and company profiles are upserted into `sf_competitors`. The Competitors page supports saved-record create, update and delete; Research Activity supports history and report deletion. Without `DATABASE_URL`, research remains available but is explicitly session-only. The current workspace has no sign-in or tenant isolation, so do not expose the Preview to untrusted users.
 
 ## Local development
 
@@ -37,7 +37,10 @@ npm run dev
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key
+DATABASE_URL=your_neon_pooled_postgres_url
 ```
+
+`DATABASE_URL` is injected by the Neon Vercel Marketplace integration. Use the pooled connection string. The app initializes its two workspace tables idempotently on the first database-backed request; the matching SQL is also checked into `migrations/0001_workspace.sql`.
 
 Keep credentials server-side. Never expose secrets through VITE_* variables or commit them to Git.
 
@@ -45,14 +48,15 @@ Keep credentials server-side. Never expose secrets through VITE_* variables or c
 
 1. Import `vedsai12/SignalForgeAI` into Vercel.
 2. Use `feat/premium-saas-upgrade` for the preview branch.
-3. Add `GEMINI_API_KEY` in Project Settings → Environment Variables for Preview.
-4. Redeploy and test the homepage, `/api/status`, and a public-page research run.
+3. Add `GEMINI_API_KEY` for Preview.
+4. Install Neon Postgres from the Vercel Marketplace and connect it to the `signalforge-ai` project for Preview only. Verify that `DATABASE_URL` is available to the Preview deployment.
+5. Redeploy and test the homepage, `/api/status`, saved competitor CRUD and a public-page research run.
 
 ## Production work still required
 
 This branch is a polished preview, not a complete multi-tenant production SaaS. Before customer onboarding, complete:
-- PostgreSQL storage, migrations and durable research-report persistence
-- Authentication, organization isolation and role-based authorization
+- Authentication, organization isolation and role-based authorization (saved records are currently a shared, SSO-protected Preview workspace)
+- Authorization and ownership checks before allowing public/customer access to saved data
 - A real Bright Data integration with credentials and job execution
 - Durable scheduled jobs, queue workers and genuine event delivery
 - Shared-store rate limiting, audit logs, observability and monitoring

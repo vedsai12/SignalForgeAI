@@ -4,6 +4,8 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
+import { neon } from '@neondatabase/serverless';
+import { randomUUID } from 'node:crypto';
 import { Competitor, BuyingSignal, IntelligenceLog, BattleCard, RealtimeFeedEvent } from './src/types';
 
 // Declare initial internal state
@@ -477,6 +479,109 @@ async function generateResearchWithFallback(ai: GoogleGenAI, prompt: string) {
   );
 }
 
+
+type DatabaseQuery = ReturnType<typeof neon>;
+let databaseClient: DatabaseQuery | null = null;
+let databaseSchemaPromise: Promise<void> | null = null;
+
+function databaseConnectionString(): string | undefined {
+  return process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL || undefined;
+}
+
+async function getDatabase(): Promise<DatabaseQuery> {
+  const connectionString = databaseConnectionString();
+  if (!connectionString) {
+    const error: any = new Error('Persistent storage is not connected. Install Neon Postgres from the Vercel Marketplace and connect it to the Preview environment.');
+    error.status = 503;
+    throw error;
+  }
+  databaseClient ??= neon(connectionString);
+  if (!databaseSchemaPromise) {
+    databaseSchemaPromise = (async () => {
+      const sql = databaseClient!;
+      await sql`CREATE TABLE IF NOT EXISTS sf_competitors (
+        id text PRIMARY KEY,
+        name text NOT NULL,
+        website text NOT NULL UNIQUE,
+        industry text NOT NULL DEFAULT '',
+        notes text NOT NULL DEFAULT '',
+        profile jsonb NOT NULL DEFAULT '{}'::jsonb,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )`;
+      await sql`CREATE TABLE IF NOT EXISTS sf_research_reports (
+        id text PRIMARY KEY,
+        competitor_id text REFERENCES sf_competitors(id) ON DELETE SET NULL,
+        company text NOT NULL,
+        url text NOT NULL,
+        title text NOT NULL DEFAULT '',
+        description text NOT NULL DEFAULT '',
+        summary text NOT NULL,
+        signals jsonb NOT NULL DEFAULT '[]'::jsonb,
+        strengths jsonb NOT NULL DEFAULT '[]'::jsonb,
+        risks jsonb NOT NULL DEFAULT '[]'::jsonb,
+        evidence jsonb NOT NULL DEFAULT '[]'::jsonb,
+        source text NOT NULL DEFAULT 'Retrieved public webpage + Gemini',
+        model text NOT NULL DEFAULT '',
+        analyzed_at timestamptz NOT NULL DEFAULT now(),
+        created_at timestamptz NOT NULL DEFAULT now()
+      )`;
+      await sql`CREATE INDEX IF NOT EXISTS sf_research_reports_analyzed_idx ON sf_research_reports(analyzed_at DESC)`;
+      await sql`CREATE INDEX IF NOT EXISTS sf_research_reports_competitor_idx ON sf_research_reports(competitor_id)`;
+    })().catch(error => {
+      databaseSchemaPromise = null;
+      throw error;
+    });
+  }
+  await databaseSchemaPromise;
+  return databaseClient;
+}
+
+function toSavedCompetitor(row: any) {
+  return {
+    id: row.id,
+    name: row.name,
+    website: row.website,
+    industry: row.industry || '',
+    notes: row.notes || '',
+    reportCount: Number(row.report_count || 0),
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : '',
+    updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : ''
+  };
+}
+
+function toResearchReport(row: any) {
+  return {
+    id: row.id,
+    competitorId: row.competitor_id || null,
+    company: row.company,
+    url: row.url,
+    title: row.title || '',
+    description: row.description || '',
+    summary: row.summary,
+    signals: Array.isArray(row.signals) ? row.signals : [],
+    strengths: Array.isArray(row.strengths) ? row.strengths : [],
+    risks: Array.isArray(row.risks) ? row.risks : [],
+    evidence: Array.isArray(row.evidence) ? row.evidence : [],
+    source: row.source,
+    model: row.model,
+    analyzedAt: row.analyzed_at ? new Date(row.analyzed_at).toISOString() : ''
+  };
+}
+
+function normalizeCompanyWebsite(input: unknown): string {
+  if (typeof input !== 'string' || !input.trim() || input.length > 2048) {
+    throw Object.assign(new Error('Enter a valid company website.'), { status: 400 });
+  }
+  let url: URL;
+  try { url = new URL(input.trim().startsWith('http://') || input.trim().startsWith('https://') ? input.trim() : 'https://' + input.trim()); }
+  catch { throw Object.assign(new Error('The company website URL is invalid.'), { status: 400 }); }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+    throw Object.assign(new Error('Use a public HTTP or HTTPS website URL.'), { status: 400 });
+  }
+  return url.origin.toLowerCase();
+}
+
 const liveResearchRateLimits = new Map<string, { count: number; resetAt: number }>();
 
 export async function createApp() {
@@ -513,7 +618,58 @@ export async function createApp() {
       const completion = generated.completion;
       const data=JSON.parse((completion.text||'').trim());
       const list=(v:unknown)=>Array.isArray(v)?v.filter((x):x is string=>typeof x==='string').slice(0,5):[];
-      res.json({success:true,company:typeof data.company==='string'?data.company.slice(0,160):(extracted.title||parsed.hostname),url:page.url,title:extracted.title,description:extracted.description,summary:typeof data.summary==='string'?data.summary.slice(0,1600):'No summary returned.',signals:list(data.signals),strengths:list(data.strengths),risks:list(data.risks),evidence:list(data.evidence),analyzedAt:new Date().toISOString(),source:'Retrieved public webpage + Gemini',model:generated.model});
+      const report = {
+        success: true,
+        company: typeof data.company === 'string' ? data.company.slice(0, 160) : (extracted.title || parsed.hostname),
+        url: page.url,
+        title: extracted.title,
+        description: extracted.description,
+        summary: typeof data.summary === 'string' ? data.summary.slice(0, 1600) : 'No summary returned.',
+        signals: list(data.signals),
+        strengths: list(data.strengths),
+        risks: list(data.risks),
+        evidence: list(data.evidence),
+        analyzedAt: new Date().toISOString(),
+        source: 'Retrieved public webpage + Gemini',
+        model: generated.model
+      };
+      let persistence: any = { persisted: false, persistenceMessage: 'Connect Neon Postgres to save this report and add the company to your workspace.' };
+      if (databaseConnectionString()) {
+        try {
+          const db = await getDatabase();
+          const companyWebsite = new URL(page.url).origin.toLowerCase();
+          const competitorRows = await db`
+            INSERT INTO sf_competitors (id, name, website, industry, profile)
+            VALUES (${randomUUID()}, ${report.company}, ${companyWebsite}, '', ${JSON.stringify({ summary: report.summary, title: report.title, description: report.description })}::jsonb)
+            ON CONFLICT (website) DO UPDATE SET
+              name = EXCLUDED.name,
+              profile = sf_competitors.profile || EXCLUDED.profile,
+              updated_at = now()
+            RETURNING id
+          `;
+          const competitorId = competitorRows[0]?.id;
+          const reportId = randomUUID();
+          await db`
+            INSERT INTO sf_research_reports
+              (id, competitor_id, company, url, title, description, summary, signals, strengths, risks, evidence, source, model, analyzed_at)
+            VALUES (
+              ${reportId}, ${competitorId || null}, ${report.company}, ${report.url},
+              ${report.title}, ${report.description}, ${report.summary},
+              ${JSON.stringify(report.signals)}::jsonb, ${JSON.stringify(report.strengths)}::jsonb,
+              ${JSON.stringify(report.risks)}::jsonb, ${JSON.stringify(report.evidence)}::jsonb,
+              ${report.source}, ${report.model}, ${report.analyzedAt}
+            )
+          `;
+          persistence = { persisted: true, reportId, competitorId };
+        } catch (persistenceError: any) {
+          console.error('Research succeeded but persistence failed:', persistenceError);
+          persistence = {
+            persisted: false,
+            persistenceMessage: persistenceError?.message || 'Research succeeded, but the database could not save this report.'
+          };
+        }
+      }
+      res.json({ ...report, ...persistence });
     } catch(error:any) {
       const normalize = (value:any, depth=0): string | null => {
         if (typeof value === 'string' && value.trim()) return value.trim();
@@ -545,7 +701,10 @@ export async function createApp() {
       environment: process.env.VERCEL_ENV || (process.env.NODE_ENV === 'production' ? 'production' : 'development'),
       dataSource: 'sample',
       ai: { provider: 'Google Gemini', configured: Boolean(process.env.GEMINI_API_KEY), model: 'gemini-3.8-flash' },
-      database: { configured: false, mode: 'in-memory sample dataset' },
+      database: {
+        configured: Boolean(databaseConnectionString()),
+        mode: databaseConnectionString() ? 'Neon Postgres' : 'session-only; Neon Postgres not connected'
+      },
       authentication: { enabled: false },
       integrations: {
         brightData: { connected: false },
@@ -598,6 +757,114 @@ export async function createApp() {
       sentimentStats: competitors.map(company => ({ name: company.name, score: company.sentimentScore })),
       trendTimeline: []
     });
+  });
+
+
+  // Persistent workspace: saved competitors and source-backed research history.
+  app.get('/api/saved-competitors', async (_req, res) => {
+    try {
+      const db = await getDatabase();
+      const rows = await db`
+        SELECT c.id, c.name, c.website, c.industry, c.notes, c.created_at, c.updated_at,
+          (SELECT COUNT(*)::int FROM sf_research_reports r WHERE r.competitor_id = c.id) AS report_count
+        FROM sf_competitors c
+        ORDER BY c.updated_at DESC
+        LIMIT 200
+      `;
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(rows.map(toSavedCompetitor));
+    } catch (error: any) {
+      res.status(error?.status || 500).json({ error: error?.message || 'Unable to load saved competitors.' });
+    }
+  });
+
+  app.post('/api/saved-competitors', async (req, res) => {
+    try {
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 160) : '';
+      if (!name) return res.status(400).json({ error: 'Company name is required.' });
+      const website = normalizeCompanyWebsite(req.body?.website);
+      const industry = typeof req.body?.industry === 'string' ? req.body.industry.trim().slice(0, 160) : '';
+      const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 4000) : '';
+      const db = await getDatabase();
+      const rows = await db`
+        INSERT INTO sf_competitors (id, name, website, industry, notes)
+        VALUES (${randomUUID()}, ${name}, ${website}, ${industry}, ${notes})
+        ON CONFLICT (website) DO UPDATE SET
+          name = EXCLUDED.name,
+          industry = EXCLUDED.industry,
+          notes = EXCLUDED.notes,
+          updated_at = now()
+        RETURNING id, name, website, industry, notes, created_at, updated_at
+      `;
+      res.status(201).json(toSavedCompetitor(rows[0]));
+    } catch (error: any) {
+      res.status(error?.status || 500).json({ error: error?.message || 'Unable to save competitor.' });
+    }
+  });
+
+  app.patch('/api/saved-competitors/:id', async (req, res) => {
+    try {
+      const id = String(req.params.id || '').slice(0, 80);
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 160) : null;
+      const website = typeof req.body?.website === 'string' ? normalizeCompanyWebsite(req.body.website) : null;
+      const industry = typeof req.body?.industry === 'string' ? req.body.industry.trim().slice(0, 160) : null;
+      const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 4000) : null;
+      if (name !== null && !name) return res.status(400).json({ error: 'Company name cannot be empty.' });
+      const db = await getDatabase();
+      const rows = await db`
+        UPDATE sf_competitors SET
+          name = COALESCE(${name}, name),
+          website = COALESCE(${website}, website),
+          industry = COALESCE(${industry}, industry),
+          notes = COALESCE(${notes}, notes),
+          updated_at = now()
+        WHERE id = ${id}
+        RETURNING id, name, website, industry, notes, created_at, updated_at
+      `;
+      if (!rows.length) return res.status(404).json({ error: 'Saved competitor not found.' });
+      res.json(toSavedCompetitor(rows[0]));
+    } catch (error: any) {
+      res.status(error?.status || 500).json({ error: error?.message || 'Unable to update competitor.' });
+    }
+  });
+
+  app.delete('/api/saved-competitors/:id', async (req, res) => {
+    try {
+      const db = await getDatabase();
+      const rows = await db`DELETE FROM sf_competitors WHERE id = ${String(req.params.id || '').slice(0, 80)} RETURNING id`;
+      if (!rows.length) return res.status(404).json({ error: 'Saved competitor not found.' });
+      res.json({ success: true, id: rows[0].id });
+    } catch (error: any) {
+      res.status(error?.status || 500).json({ error: error?.message || 'Unable to delete competitor.' });
+    }
+  });
+
+  app.get('/api/research-reports', async (_req, res) => {
+    try {
+      const db = await getDatabase();
+      const rows = await db`
+        SELECT id, competitor_id, company, url, title, description, summary,
+          signals, strengths, risks, evidence, source, model, analyzed_at
+        FROM sf_research_reports
+        ORDER BY analyzed_at DESC
+        LIMIT 100
+      `;
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(rows.map(toResearchReport));
+    } catch (error: any) {
+      res.status(error?.status || 500).json({ error: error?.message || 'Unable to load research history.' });
+    }
+  });
+
+  app.delete('/api/research-reports/:id', async (req, res) => {
+    try {
+      const db = await getDatabase();
+      const rows = await db`DELETE FROM sf_research_reports WHERE id = ${String(req.params.id || '').slice(0, 80)} RETURNING id`;
+      if (!rows.length) return res.status(404).json({ error: 'Research report not found.' });
+      res.json({ success: true, id: rows[0].id });
+    } catch (error: any) {
+      res.status(error?.status || 500).json({ error: error?.message || 'Unable to delete research report.' });
+    }
   });
 
   app.post('/api/agent/research', (_req, res) => {

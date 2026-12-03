@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Activity, AlertCircle, ArrowRight, ArrowUpRight, BrainCircuit, Building2, Check, ChevronDown, ChevronUp, Clock3, Compass, Copy, Cpu, Database, FileSearch, KeyRound, Lightbulb, LockKeyhole, MessageSquare, Radar, RefreshCw, Search, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Target, Users, Zap, Radio, Code2, Terminal } from 'lucide-react';
+import { Activity, AlertCircle, ArrowRight, ArrowUpRight, BrainCircuit, Building2, Check, ChevronDown, ChevronUp, Clock3, Compass, Copy, Cpu, Database, FileSearch, KeyRound, Lightbulb, LockKeyhole, MessageSquare, Radar, RefreshCw, Search, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Target, Users, Zap, Radio, Code2, Terminal, Save, Trash2, Pencil, Bookmark } from 'lucide-react';
 import { useSignal } from '../context/SignalContext';
 import { BattleCard } from '../types';
 
@@ -40,15 +40,15 @@ export const DashboardView: React.FC<{ onNavTab: (tab: string) => void }> = ({ o
       <Metric label="Sample pipeline" value={money(pipeline)} detail="Illustrative opportunity value" icon={<Activity size={17} />} tone="green" />
     </div>
     <div className="dashboard-grid dashboard-grid-main">
-      <Panel title="Run public-page research" description="Analyze one public company page with Gemini. Results are session-only and do not modify the sample portfolio.">
+      <Panel title="Run public-page research" description="Analyze a public company page with Gemini. When Neon Postgres is connected, successful reports are saved to your workspace automatically.">
         <form onSubmit={submit} className="research-form">
           <label className="field-label" htmlFor="dash-company">Company or brand</label><input id="dash-company" className="workspace-input" value={company} onChange={event => setCompany(event.target.value)} placeholder="e.g. Linear" required />
           <label className="field-label mt-3" htmlFor="dash-website">Public website URL</label><input id="dash-website" className="workspace-input" value={website} onChange={event => setWebsite(event.target.value)} placeholder="https://linear.app" required />
           <div className="flex flex-wrap items-center justify-between gap-3 mt-4"><span className="muted-copy"><ShieldCheck size={13} /> Public URL · Evidence-led analysis</span><button className="primary-button" type="submit" disabled={researching || !status?.ai?.configured}>{researching ? <><RefreshCw size={14} className="spin" /> Analyzing</> : <><Radar size={15} /> Run research <ArrowUpRight size={14} /></>}</button></div>
           {!status?.ai?.configured ? <div className="inline-warning mt-4">Add GEMINI_API_KEY to the Vercel project environment to enable AI synthesis.</div> : null}
-          {researchError ? <div className="inline-error mt-4" role="alert">{researchError}</div> : null}
+          {researchError ? <div className="inline-error mt-4" role="alert">{researchError}</div> : null}{!status?.database?.configured ? <div className="inline-warning mt-4">Connect Neon Postgres in Vercel to save reports and competitor records across sessions.</div> : null}
         </form>
-        {latestResearch ? <div className="research-result"><div className="result-topline"><Badge tone="green">Retrieved + analyzed</Badge><span>{new Date(latestResearch.analyzedAt).toLocaleString()}</span></div><h3>{latestResearch.company}</h3><p>{latestResearch.summary}</p><div className="result-evidence"><strong>Evidence extracted</strong>{latestResearch.evidence.slice(0, 3).map((item, index) => <div key={index}>“{item}”</div>)}</div><External href={latestResearch.url}>Open source page</External></div> : null}
+        {latestResearch ? <div className="research-result"><div className="result-topline"><Badge tone="green">Retrieved + analyzed</Badge><Badge tone={latestResearch.persisted ? "green" : "amber"}>{latestResearch.persisted ? "Saved to workspace" : "Session only"}</Badge><span>{new Date(latestResearch.analyzedAt).toLocaleString()}</span></div><h3>{latestResearch.company}</h3><p>{latestResearch.summary}</p><div className="result-evidence"><strong>Evidence extracted</strong>{latestResearch.evidence.slice(0, 3).map((item, index) => <div key={index}>“{item}”</div>)}</div><External href={latestResearch.url}>Open source page</External></div> : null}
       </Panel>
       <Panel title="Signal strength" description="Urgency versus confidence across the sample signal records.">
         {signalChart.length ? <div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><BarChart data={signalChart} margin={{ top: 12, right: 8, left: -20, bottom: 0 }}><CartesianGrid stroke="#233044" vertical={false} /><XAxis dataKey="company" tick={{ fill: '#8290a5', fontSize: 10 }} axisLine={false} tickLine={false} /><YAxis domain={[0, 100]} tick={{ fill: '#69788e', fontSize: 10 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={{ background: '#101b2a', border: '1px solid #26364c', borderRadius: 10, color: '#eef4ff' }} /><Bar dataKey="urgency" fill="#5b9dff" radius={[5, 5, 0, 0]} /><Bar dataKey="confidence" fill="#8b7dff" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer></div> : <Empty title="No signal data" description="No sample signals are available yet." />}
@@ -65,6 +65,74 @@ export const DashboardView: React.FC<{ onNavTab: (tab: string) => void }> = ({ o
     </div>
     <div className="quick-actions"><button onClick={() => onNavTab('competitors')}><Users size={16} /><span>Explore competitor records</span><ArrowRight size={14} /></button><button onClick={() => onNavTab('signals')}><Zap size={16} /><span>Review buying signals</span><ArrowRight size={14} /></button><button onClick={() => onNavTab('battlecards')}><BrainCircuit size={16} /><span>Open sales playbooks</span><ArrowRight size={14} /></button></div>
   </Frame>;
+};
+
+
+const SavedCompetitorsPanel: React.FC = () => {
+  const { savedCompetitors, status, saveCompetitor, updateSavedCompetitor, deleteSavedCompetitor } = useSignal();
+  const [name, setName] = useState('');
+  const [website, setWebsite] = useState('');
+  const [industry, setIndustry] = useState('');
+  const [notes, setNotes] = useState('');
+  const [editing, setEditing] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault(); setBusy(true); setError('');
+    try {
+      if (editing) await updateSavedCompetitor(editing, { name, website, industry, notes });
+      else await saveCompetitor({ name, website, industry, notes });
+      setName(''); setWebsite(''); setIndustry(''); setNotes(''); setEditing(null);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Unable to save competitor.'); }
+    finally { setBusy(false); }
+  };
+  const edit = (item: any) => { setEditing(item.id); setName(item.name); setWebsite(item.website); setIndustry(item.industry || ''); setNotes(item.notes || ''); setError(''); };
+  const remove = async (id: string) => {
+    setBusy(true); setError('');
+    try { await deleteSavedCompetitor(id); if (editing === id) { setEditing(null); setName(''); setWebsite(''); setIndustry(''); setNotes(''); } }
+    catch (err) { setError(err instanceof Error ? err.message : 'Unable to delete competitor.'); }
+    finally { setBusy(false); }
+  };
+  return <Panel title="Saved competitors" description={status?.database?.configured ? savedCompetitors.length + " persistent workspace records" : "Connect Neon Postgres to enable saved records across sessions."}>
+    {status?.database?.configured ? <>
+      <form onSubmit={submit} className="space-y-3 mb-4 rounded-xl border border-slate-800 p-3">
+        <strong className="text-sm text-white">{editing ? "Edit saved competitor" : "Add to your workspace"}</strong>
+        <input className="workspace-input" value={name} onChange={e => setName(e.target.value)} placeholder="Company name" required />
+        <input className="workspace-input" value={website} onChange={e => setWebsite(e.target.value)} placeholder="https://company.com" required />
+        <input className="workspace-input" value={industry} onChange={e => setIndustry(e.target.value)} placeholder="Industry (optional)" />
+        <textarea className="workspace-input" rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Notes (optional)" />
+        {error ? <p className="inline-error" role="alert">{error}</p> : null}
+        <div className="flex gap-2"><button className="primary-button flex-1" type="submit" disabled={busy}>{busy ? "Saving…" : <><Save size={14} /> {editing ? "Save changes" : "Add competitor"}</>}</button>{editing ? <button type="button" className="secondary-button" onClick={() => { setEditing(null); setName(''); setWebsite(''); setIndustry(''); setNotes(''); }}>Cancel</button> : null}</div>
+      </form>
+      {savedCompetitors.length ? <div className="space-y-2">{savedCompetitors.map(item => <div key={item.id} className="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-950/35 p-3">
+        <span className="competitor-monogram">{item.name.slice(0,1)}</span>
+        <div className="min-w-0 flex-1"><strong className="block truncate text-sm text-white">{item.name}</strong><small className="block truncate text-slate-400">{item.website} · {item.reportCount} reports</small></div>
+        <button type="button" className="secondary-button" onClick={() => edit(item)} aria-label={"Edit " + item.name}><Pencil size={13} /></button>
+        <button type="button" className="secondary-button" onClick={() => remove(item.id)} disabled={busy} aria-label={"Delete " + item.name}><Trash2 size={13} /></button>
+      </div>)}</div> : <Empty title="No saved competitors yet" description="Add a company above or run research to save it automatically." icon={<Bookmark size={20} />} />}
+    </> : <div className="inline-warning">Install Neon Postgres from Vercel Marketplace and connect it to the Preview environment. Sample companies are not saved workspace records.</div>}
+  </Panel>;
+};
+
+const SavedResearchPanel: React.FC = () => {
+  const { researchHistory, status, deleteResearchReport } = useSignal();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const remove = async (id: string) => {
+    setBusy(id); setError('');
+    try { await deleteResearchReport(id); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Unable to delete report.'); }
+    finally { setBusy(null); }
+  };
+  return <Panel title="Saved research history" description={status?.database?.configured ? researchHistory.length + " saved reports · latest 100 shown" : "Reports become persistent after Neon Postgres is connected."}>
+    {error ? <div className="inline-error mb-3" role="alert">{error}</div> : null}
+    {status?.database?.configured ? researchHistory.length ? <div className="space-y-3">{researchHistory.map(report => <article key={report.id} className="rounded-xl border border-slate-800 bg-slate-950/35 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2"><Badge tone="green">Saved</Badge><span className="small-muted">{new Date(report.analyzedAt).toLocaleString()}</span></div><button type="button" className="secondary-button" onClick={() => report.id && remove(report.id)} disabled={!report.id || busy === report.id}><Trash2 size={13} /> {busy === report.id ? "Deleting" : "Delete"}</button></div>
+      <h3 className="mt-3 text-base font-semibold text-white">{report.company}</h3><p className="mt-2 text-sm leading-6 text-slate-300">{report.summary}</p>
+      {report.evidence?.length ? <div className="result-evidence mt-3"><strong>Evidence extracted</strong>{report.evidence.slice(0,3).map((item,index)=><div key={index}>“{item}”</div>)}</div> : null}
+      <div className="mt-3 flex flex-wrap gap-3"><External href={report.url}>Open source page</External><span className="small-muted">Model: {report.model || "Gemini"}</span></div>
+    </article>)}</div> : <Empty title="No saved research yet" description="Successful research runs will appear here." icon={<FileSearch size={20} />} /> : <div className="inline-warning">Research is currently session-only. Connect Neon Postgres to retain reports after you close the browser.</div>}
+  </Panel>;
 };
 
 export const CompetitorsView: React.FC = () => {
@@ -87,6 +155,7 @@ export const CompetitorsView: React.FC = () => {
   return <Frame>
     <Header eyebrow="INTELLIGENCE HUB / 02" title="Competitor portfolio" description="Search the seeded competitor landscape and run source-backed analysis on public company pages." action={<Badge tone="amber">Sample portfolio</Badge>} />
     <SourceNote />
+    <SavedCompetitorsPanel />
     <div className="competitor-layout">
       <div className="space-y-4">
         <Panel title="Portfolio" description={competitors.length + ' example company records'}>
@@ -182,7 +251,8 @@ export const LiveFeedView: React.FC = () => {
   }), [intelligenceLogs, query, severity]);
   return <Frame>
     <Header eyebrow="ENABLEMENT / 05" title="Research activity" description="A transparent timeline of available records. This preview does not run scheduled crawlers or synthetic live telemetry." action={<Badge tone="amber">No live stream</Badge>} />
-    <SourceNote>Activity items are seeded preview examples. Direct page research appears separately after a successful run.</SourceNote>
+    <SourceNote>Seeded activity items remain illustrative. Saved research history below is retrieved from your persistent workspace.</SourceNote>
+    <SavedResearchPanel />
     {latestResearch ? <Panel title="Latest on-demand research" description="Retrieved from a public URL and analyzed by Gemini. This report lives in the current browser session only."><div className="flex items-center justify-between flex-wrap gap-2"><Badge tone="green">Real retrieval</Badge><span className="small-muted">{new Date(latestResearch.analyzedAt).toLocaleString()}</span></div><h3 className="mt-3 text-lg font-semibold">{latestResearch.company}</h3><p className="mt-2 text-sm leading-6 text-slate-300">{latestResearch.summary}</p><External href={latestResearch.url}>Open source page</External></Panel> : null}
     <div className="metric-grid metric-grid-three"><div className="mini-stat"><span>Preview activity records</span><strong>{intelligenceLogs.length}</strong></div><div className="mini-stat"><span>Sample alerts</span><strong>{alerts.length}</strong></div><div className="mini-stat"><span>Scheduled crawls</span><strong>Not configured</strong></div></div>
     <Panel title="Activity archive" description="Search and filter the available preview activity records.">
@@ -209,7 +279,7 @@ export const SettingsView: React.FC = () => {
         <Panel title="Integration health" description="Reported by the server — no placeholder connection toggles or fabricated usage counters.">
           <div className="integration-list">
             <IntegrationRow title="Google Gemini" description="Used for structured analysis of retrieved public-page content." ready={aiReady} value={aiReady ? 'Configured' : 'API key required'} />
-            <IntegrationRow title="Persistent database" description="Preview records are not stored in a durable database." ready={dbReady} value={dbReady ? 'Connected' : 'Not configured'} />
+            <IntegrationRow title="Persistent database" description="Research reports and competitor records are stored in Neon Postgres when the project database is connected." ready={dbReady} value={dbReady ? 'Connected' : 'Not configured'} />
             <IntegrationRow title="Authentication and workspace isolation" description="This preview does not yet enforce user sign-in or organization-level permissions." ready={Boolean(status?.authentication?.enabled)} value={status?.authentication?.enabled ? 'Enabled' : 'Not implemented'} />
             <IntegrationRow title="Bright Data" description="No provider credentials or live Bright Data jobs are configured." ready={brightDataReady} value={brightDataReady ? 'Connected' : 'Not connected'} />
             <IntegrationRow title="Public-page research" description="On-demand public page retrieval with URL validation and AI synthesis." ready={Boolean(status?.integrations?.livePageResearch?.available)} value={status?.integrations?.livePageResearch?.available ? 'Available' : 'Needs Gemini key'} />
@@ -220,13 +290,18 @@ export const SettingsView: React.FC = () => {
         </Panel>
       </div>
       <div className="space-y-4">
+        <Panel title="Persistent storage" description="Provision Neon Postgres through the Vercel Marketplace and connect it to this project for Preview.">
+          <div className="integration-row"><div className="integration-icon"><Database size={17} /></div><div className="min-w-0 flex-1"><strong>Neon Postgres</strong><p>Stores competitor profiles, notes and research history. Tables are initialized automatically on first database use.</p></div><Badge tone={dbReady ? "green" : "amber"}>{dbReady ? "Configured" : "Setup needed"}</Badge></div>
+          <a className="inline-link mt-4" href="https://vercel.com/marketplace/neon" target="_blank" rel="noreferrer">Install Neon Postgres <ArrowUpRight size={13} /></a>
+          <ol className="setup-steps"><li><span>1</span>Install Neon from the Vercel Marketplace.</li><li><span>2</span>Connect signalforge-ai to the Preview environment only.</li><li><span>3</span>Confirm DATABASE_URL is available, then redeploy Preview.</li></ol>
+        </Panel>
         <Panel title="Environment variables" description="Add secrets in Vercel. Never expose provider keys in VITE_* variables or commit them to Git.">
           <div className="secret-row"><div><KeyRound size={15} /><code>GEMINI_API_KEY</code></div><button className="secondary-button" onClick={copyEnvName}>Copy name</button></div>
           <ol className="setup-steps"><li><span>1</span>Open the Vercel project settings.</li><li><span>2</span>Go to Environment Variables.</li><li><span>3</span>Add GEMINI_API_KEY for Preview, then redeploy.</li></ol>
           <a className="inline-link mt-4" href="https://vercel.com/dashboard" target="_blank" rel="noreferrer">Open Vercel dashboard <ArrowUpRight size={13} /></a>
         </Panel>
         <Panel title="Production readiness" description="Remaining platform work before onboarding paying customers.">
-          <div className="readiness-list"><div><Database size={15} /><span>PostgreSQL database + migrations</span><Badge tone="amber">Pending</Badge></div><div><LockKeyhole size={15} /><span>Authentication + roles</span><Badge tone="amber">Pending</Badge></div><div><Radio size={15} /><span>Durable jobs + event delivery</span><Badge tone="amber">Pending</Badge></div><div><ShieldCheck size={15} /><span>Rate limits, audit logs + monitoring</span><Badge tone="amber">Pending</Badge></div><div><Code2 size={15} /><span>Automated integration and browser tests</span><Badge tone="amber">Pending</Badge></div></div>
+          <div className="readiness-list"><div><Database size={15} /><span>PostgreSQL database + migrations</span><Badge tone={dbReady ? "green" : "amber"}>{dbReady ? "Connected" : "Pending"}</Badge></div><div><LockKeyhole size={15} /><span>Authentication + roles</span><Badge tone="amber">Pending</Badge></div><div><Radio size={15} /><span>Durable jobs + event delivery</span><Badge tone="amber">Pending</Badge></div><div><ShieldCheck size={15} /><span>Rate limits, audit logs + monitoring</span><Badge tone="amber">Pending</Badge></div><div><Code2 size={15} /><span>Automated integration and browser tests</span><Badge tone="amber">Pending</Badge></div></div>
         </Panel>
       </div>
     </div>
