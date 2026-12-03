@@ -72,24 +72,23 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onChangeTab, onExi
         {/* System status metrics widget styled like design HTML */}
         <div className="bg-zinc-900/50 border border-zinc-800/80 rounded-xl p-3 space-y-2.5 text-[11px] font-mono">
           <div className="flex items-center justify-between text-[10px] border-b border-zinc-800/60 pb-1.5">
-            <span className="text-zinc-450 uppercase tracking-wider font-semibold">SYSTEM STATUS</span>
-            <span className="text-emerald-500 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse animate-duration-1000" /> Live
+            <span className="text-zinc-450 uppercase tracking-wider font-semibold">WORKSPACE STATUS</span>
+            <span className="text-amber-400 flex items-center gap-1">Preview
             </span>
           </div>
           
           <div className="space-y-1 text-zinc-450">
             <div className="flex justify-between items-center">
               <span>Bright Data:</span>
-              <span className="text-emerald-400 font-medium">Active</span>
+              <span className="text-amber-400 font-medium">Not connected</span>
             </div>
             <div className="flex justify-between items-center">
-              <span>Proxy Pool:</span>
-              <span className="text-zinc-300">{(brightDataConfig?.proxyIpCount || 14210).toLocaleString()} Nodes</span>
+              <span>Data source:</span>
+              <span className="text-zinc-300">Sample records</span>
             </div>
             <div className="flex justify-between items-center">
-              <span>Latency Index:</span>
-              <span className="text-cyan-400">{brightDataConfig?.averageResponseMs || 120}ms</span>
+              <span>Live crawling:</span>
+              <span className="text-zinc-300">Not enabled</span>
             </div>
           </div>
         </div>
