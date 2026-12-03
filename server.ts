@@ -377,17 +377,6 @@ let alerts: RealtimeFeedEvent[] = [
 ];
 
 // Bright Data configurations
-let brightDataConfig = {
-  serpApiEnabled: true,
-  webScraperEnabled: true,
-  scrapingBrowserEnabled: true,
-  webUnlockerEnabled: false,
-  scrapedCountToday: 1485,
-  proxyIpCount: 14210,
-  averageResponseMs: 120
-};
-
-
 function isPrivateAddress(address: string): boolean {
   if (isIP(address) === 4) { const p = address.split('.').map(Number); return p[0] === 10 || p[0] === 127 || p[0] === 0 || (p[0] === 169 && p[1] === 254) || (p[0] === 172 && p[1] >= 16 && p[1] <= 31) || (p[0] === 192 && p[1] === 168) || p[0] >= 224; }
   if (isIP(address) === 6) { const a = address.toLowerCase(); return a === '::' || a === '::1' || a.startsWith('fc') || a.startsWith('fd') || a.startsWith('fe80:') || a.startsWith('::ffff:127.'); }
@@ -441,14 +430,26 @@ function getGeminiClient(): GoogleGenAI {
   return aiClient;
 }
 
+const liveResearchRateLimits = new Map<string, { count: number; resetAt: number }>();
+
 export async function createApp() {
   const app = express();
   const PORT = 3000;
 
-  app.use(express.json());
+  app.use(express.json({ limit: '32kb' }));
 
 
   app.post('/api/agent/live-research', async (req, res) => {
+    const now = Date.now();
+    const forwarded = req.headers['x-forwarded-for'];
+    const clientAddress = String(Array.isArray(forwarded) ? forwarded[0] : forwarded || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+    const entry = liveResearchRateLimits.get(clientAddress);
+    if (entry && entry.resetAt > now && entry.count >= 8) {
+      return res.status(429).json({ error: 'Research rate limit reached. Please retry in a few minutes.' });
+    }
+    if (!entry || entry.resetAt <= now) liveResearchRateLimits.set(clientAddress, { count: 1, resetAt: now + 10 * 60 * 1000 });
+    else liveResearchRateLimits.set(clientAddress, { count: entry.count + 1, resetAt: entry.resetAt });
+    res.setHeader('Cache-Control', 'no-store');
     const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
     if (!rawUrl || rawUrl.length > 2048) return res.status(400).json({error:'Enter a valid public company URL (maximum 2,048 characters).'});
     let parsed: URL;
@@ -470,6 +471,21 @@ export async function createApp() {
       const message=error?.name==='TimeoutError'||error?.name==='AbortError'?'The website took too long to respond. Please try again.':(error?.message||'Unable to complete live research.');
       res.status(502).json({error:message});
     }
+  });
+
+  app.get('/api/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      environment: process.env.VERCEL_ENV || (process.env.NODE_ENV === 'production' ? 'production' : 'development'),
+      dataSource: 'sample',
+      ai: { provider: 'Google Gemini', configured: Boolean(process.env.GEMINI_API_KEY), model: 'gemini-3.8-flash' },
+      database: { configured: false, mode: 'in-memory sample dataset' },
+      authentication: { enabled: false },
+      integrations: {
+        brightData: { connected: false },
+        livePageResearch: { available: Boolean(process.env.GEMINI_API_KEY) }
+      }
+    });
   });
 
   // API Route - Get all competitors
@@ -497,377 +513,34 @@ export async function createApp() {
     res.json(alerts);
   });
 
-  // API Route - Get Bright Data stats
-  app.get('/api/brightdata', (req, res) => {
-    res.json(brightDataConfig);
+  // Bright Data is not configured in this preview.
+  app.get('/api/brightdata', (_req, res) => {
+    res.json({ provider: 'Bright Data', connected: false, configured: false, status: 'not_connected' });
   });
 
-  // API Route - Toggle Bright Data services
-  app.post('/api/brightdata/toggle', (req, res) => {
-    const { key } = req.body;
-    if (key === 'serp') brightDataConfig.serpApiEnabled = !brightDataConfig.serpApiEnabled;
-    if (key === 'scraper') brightDataConfig.webScraperEnabled = !brightDataConfig.webScraperEnabled;
-    if (key === 'browser') brightDataConfig.scrapingBrowserEnabled = !brightDataConfig.scrapingBrowserEnabled;
-    if (key === 'unlocker') brightDataConfig.webUnlockerEnabled = !brightDataConfig.webUnlockerEnabled;
-    
-    // Add an alert
-    const id = `alert-${Date.now()}`;
-    alerts.unshift({
-      id,
-      type: 'crawl_start',
-      message: `Bright Data service setting updated: Toggle ${key} toggled.`,
-      timestamp: 'Just Now'
-    });
-    
-    res.json({ success: true, config: brightDataConfig });
-  });
-
-  // API Route - Analytics Aggregater
-  app.get('/api/analytics', (req, res) => {
-    // Generate simple aggregation metrics
-    const overallConfidence = Math.round(buyingSignals.reduce((acc, s) => acc + s.confidenceScore, 0) / buyingSignals.length);
-    const overallUrgency = Math.round(buyingSignals.reduce((acc, s) => acc + s.urgencyScore, 0) / buyingSignals.length);
-    const totalPipeline = buyingSignals.reduce((acc, s) => acc + s.opportunityValue, 0);
-    const targetCount = competitors.length;
-
+  // Metrics are aggregated from seeded preview records; no crawler history is fabricated.
+  app.get('/api/analytics', (_req, res) => {
+    const overallConfidence = buyingSignals.length ? Math.round(buyingSignals.reduce((sum, signal) => sum + signal.confidenceScore, 0) / buyingSignals.length) : 0;
+    const overallUrgency = buyingSignals.length ? Math.round(buyingSignals.reduce((sum, signal) => sum + signal.urgencyScore, 0) / buyingSignals.length) : 0;
+    const totalPipeline = buyingSignals.reduce((sum, signal) => sum + signal.opportunityValue, 0);
     res.json({
+      source: 'sample',
       overallConfidence,
       overallUrgency,
       totalPipeline,
-      targetCount,
-      sentimentStats: competitors.map(c => ({ name: c.name, score: c.sentimentScore })),
-      trendTimeline: [
-        { name: 'Week 1', crawls: 420, signals: 12 },
-        { name: 'Week 2', crawls: 680, signals: 19 },
-        { name: 'Week 3', crawls: 1040, signals: 25 },
-        { name: 'Week 4', crawls: 1485, signals: 32 }
-      ]
+      targetCount: competitors.length,
+      sentimentStats: competitors.map(company => ({ name: company.name, score: company.sentimentScore })),
+      trendTimeline: []
     });
   });
 
-  // API Route - Gemini-powered Research GTM Agent
-  app.post('/api/agent/research', async (req, res) => {
-    const { competitor, website } = req.body;
-    if (!competitor || competitor.trim() === '') {
-      return res.status(400).json({ error: 'Competitor name is required' });
-    }
-
-    const compName = competitor.trim();
-    const compSite = website ? website.trim() : `${compName.toLowerCase().replace(/\s+/g, '')}.com`;
-
-    // 1. Queue a real time log representing Bright Data starting
-    const searchLogId = `log-${Date.now()}`;
-    const initialLog: IntelligenceLog = {
-      id: searchLogId,
-      type: 'tech',
-      title: `Bright Data Scraper Crawling ${compName}`,
-      text: `Initiated Scraping Browser proxy request on https://${compSite} and related SERP signals index matching competitor parameters.`,
-      competitorName: compName,
-      timestamp: 'Just Now',
-      severity: 'info',
-      source: 'Bright Data Scraper'
-    };
-    intelligenceLogs.unshift(initialLog);
-
-    try {
-      // 2. Query Gemini
-      const ai = getGeminiClient();
-
-      const sysInstruction = `You are the Lead Go-To-Market and Competitor analyst for an elite enterprise AI SaaS platform.
-Analyze the target company based on your extensive GTM research. Keep it extremely factual, highly detailed, and formatted as a strict JSON structure.
-Match this schema:
-{
-  "industry": "string",
-  "employeeEstimate": 150,
-  "pricing": [{"name": "Plan Name", "price": "$ XX", "period": "monthly"}, {"name": "Enterprise", "price": "Custom", "period": "custom"}],
-  "strengths": ["string", "string", "string"],
-  "weaknesses": ["string", "string", "string"],
-  "features": ["string", "string", "string"],
-  "hiringHighlight": "string",
-  "fundingValuation": "string",
-  "sentiment": 80,
-  "objections": [{"objection": "string", "counterPitch": "string"}]
-}`;
-
-      const userPrompt = `Conduct deep competitor intelligence analysis for "${compName}" (URL: ${compSite}) as of May 2026. Make the response highly realistic, technical, and detailed for sales enablement battle cards. Avoid generic descriptions.`;
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
-        contents: userPrompt,
-        config: {
-          systemInstruction: sysInstruction,
-          responseMimeType: 'application/json'
-        }
-      });
-
-      const rawText = response.text;
-      if (!rawText) {
-        throw new Error('No content returned from AI analyzer agent');
-      }
-
-      // Parse JSON from Gemini safely
-      const data = JSON.parse(rawText.trim());
-
-      // 3. Integrate results into the in-memory database store
-      const competitorId = compName.toLowerCase().replace(/\s+/g, '-');
-      
-      const newCompetitor: Competitor = {
-        id: competitorId,
-        name: compName,
-        website: compSite,
-        industry: data.industry || 'Tech SaaS Development',
-        employeesCount: data.employeeEstimate || 120,
-        pricingPlans: data.pricing || [
-          { name: 'Starter', price: '$49', period: 'monthly' },
-          { name: 'Enterprise', price: 'Contact Sales', period: 'custom' }
-        ],
-        features: data.features || ['Core Platform SaaS API', 'Live Data Integration Engine'],
-        hiringStatus: 'Active Recruiting',
-        hiringStats: { engineering: 10, sales: 8, marketing: 4, others: 2 },
-        recentHiringAlert: data.hiringHighlight || 'Expanding customer satisfaction teams',
-        techStack: ['React', 'TypeScript', 'Node.js', 'PostgreSQL', 'AWS'],
-        marketCapOrFunding: data.fundingValuation || '$50M Series B',
-        sentimentScore: data.sentiment || 75,
-        sentimentTimeline: [
-          { month: 'Mar', score: 70 },
-          { month: 'Apr', score: 73 },
-          { month: 'May', score: data.sentiment || 75 }
-        ],
-        launches: [
-          { title: `${compName} Enterprise Platform roll-out`, date: '2026-03-15', impact: 'high' }
-        ],
-        tags: ['Scraped Live', 'AI Analyzed', 'Enterprise Profile']
-      };
-
-      const newBattleCard: BattleCard = {
-        id: competitorId,
-        competitorName: compName,
-        positioningSummary: `GTM Battle card generated dynamically via SignalForge AI agent for ${compName}. Ideal positioning focuses on custom system workflow customization and deep live dataset updates.`,
-        strengths: data.strengths || ['Highly intuitive developer API interface', 'Lower cloud architecture latency'],
-        weaknesses: data.weaknesses || ['Slightly lower customer success coverage', 'Higher pricing tier gaps'],
-        keyDifferentiators: [`Proprietary workflow system engine`, `Instantaneous client reporting suite`],
-        objectionHandling: data.objections || [
-          {
-            objection: `Their sales rep quoted a much cheaper entry flat rate.`,
-            counterPitch: `Their flat rate locks you out of advanced features and raw API endpoints. We offer unmetered bandwidth with fully transparent billing.`
-          }
-        ],
-        positioningStrategy: `Highlight custom security compliance modules we serve out of the box, shifting the conversation from a pure feature comparison to risk alignment in enterprise workflows.`,
-        aiRecommendations: [
-          `Target customer reps who require complex custom report builder APIs.`,
-          `Highlight our native backup replication architecture options during proof-of-concept stages.`
-        ]
-      };
-
-      // Upsert into memory store
-      const existingCompIndex = competitors.findIndex(c => c.id === competitorId);
-      if (existingCompIndex !== -1) {
-        competitors[existingCompIndex] = newCompetitor;
-      } else {
-        competitors.unshift(newCompetitor);
-      }
-
-      const existingBCIndex = battleCards.findIndex(b => b.id === competitorId);
-      if (existingBCIndex !== -1) {
-        battleCards[existingBCIndex] = newBattleCard;
-      } else {
-        battleCards.unshift(newBattleCard);
-      }
-
-      // Add a success log
-      const successLogId = `log-${Date.now()}`;
-      const successLog: IntelligenceLog = {
-        id: successLogId,
-        type: 'custom_agent',
-        title: `Intelligence Report Finalized for ${compName}`,
-        text: `Successfully scraped, structured, and formulated custom competitive battle cards. Live score model set to ${newCompetitor.sentimentScore}%.`,
-        competitorName: compName,
-        timestamp: 'Just Now',
-        severity: 'high',
-        source: 'SignalForge AI Agent'
-      };
-      intelligenceLogs.unshift(successLog);
-
-      // Add dynamic buying signal sometimes
-      const score = newCompetitor.sentimentScore;
-      if (score > 80) {
-        const signalId = `sig-${Date.now()}`;
-        const opportunityValue = Math.round((Math.random() * 4 + 2) * 100000);
-        buyingSignals.unshift({
-          id: signalId,
-          companyName: `${compName} Client Corp`,
-          domain: 'analytics-enterprise-co.com',
-          industry: 'Industrial Analytics SaaS',
-          signals: [
-            `Scrape logs show heavy trial inquiries matching ${compName} custom enterprise API.`,
-            `Job openings seeking experts trained on ${compName} developer modules.`
-          ],
-          urgencyScore: score + 2,
-          confidenceScore: 85,
-          opportunityValue,
-          keyDecisionMakers: [
-            { name: 'Sarah Jenkins', title: 'VP GTM Strategy & Platforms' }
-          ],
-          flag: 'hiring_surge',
-          date: '2026-05-28',
-          reasoning: `As ${compName} shifts code models and pricing structures, related client corporate users seek tools to stabilize their custom internal workflow interfaces.`,
-          recommendations: [
-            `Pitch SignalForge AI integrated proxy as a robust isolation layer to guarantee constant product availability.`
-          ]
-        });
-      }
-
-      // Add notification alert
-      const alertId = `alert-${Date.now()}`;
-      alerts.unshift({
-        id: alertId,
-        type: 'battlecard_updated',
-        message: `SignalForge Agent finalized research on ${compName}. Battle Cards Generated.`,
-        timestamp: 'Just Now',
-        payload: { competitor: compName }
-      });
-
-      // Maintain reasonable size
-      if (intelligenceLogs.length > 30) intelligenceLogs.pop();
-      if (alerts.length > 20) alerts.pop();
-
-      res.json({
-        success: true,
-        competitor: newCompetitor,
-        battleCard: newBattleCard
-      });
-
-    } catch (err: any) {
-      console.error('Error in agent GTM research:', err);
-      
-      // Add a fallback competitor if the Gemini API key is missing or fails so the app continues to work elegantly
-      const competitorId = compName.toLowerCase().replace(/\s+/g, '-');
-      const fallbackCompetitor: Competitor = {
-        id: competitorId,
-        name: compName,
-        website: compSite,
-        industry: 'Cloud Software Solutions',
-        employeesCount: 240,
-        pricingPlans: [
-          { name: 'Growth', price: '$49', period: 'monthly' },
-          { name: 'Enterprise', price: 'Contact Sales', period: 'custom' }
-        ],
-        features: ['Cloud Replication API', 'Multimodal LLM Integrations', 'Realtime Monitoring Node', 'Bright Data Proxy Module'],
-        hiringStatus: 'Hiring Selectively',
-        hiringStats: { engineering: 8, sales: 4, marketing: 2, others: 1 },
-        recentHiringAlert: 'Looking to staff multi-cloud network security engineers',
-        techStack: ['Node.js', 'React', 'TypeScript', 'Docker', 'S3'],
-        marketCapOrFunding: '$85M Series C',
-        sentimentScore: 82,
-        sentimentTimeline: [{ month: 'May', score: 82 }],
-        launches: [{ title: 'Autonomous Workspace Release', date: '2026-04-18', impact: 'medium' }],
-        tags: ['GTM Auto-profiled', 'Offline Fallback Active']
-      };
-
-      const fallbackBattleCard: BattleCard = {
-        id: competitorId,
-        competitorName: compName,
-        positioningSummary: `Auto-generated profile for ${compName} via offline fallback engine due to key status configuration.`,
-        strengths: [`Robust baseline code architecture`, `Excellent regional account coverage`],
-        weaknesses: [`High configuration overhead for startup teams`, `Restrictive free tier APIs`],
-        keyDifferentiators: [`Native SOC-2 Type II validation out of the box`],
-        objectionHandling: [
-          {
-            objection: `Their standard platform has a larger public profile.`,
-            counterPitch: `SignalForge AI focuses on custom web scraping pipelines. We do not restrict your scraping options or traffic filters like standard pre-packaged modules.`
-          }
-        ],
-        positioningStrategy: `Engage clients with customized security and sandboxed pricing models to bypass static vendor approval templates.`,
-        aiRecommendations: [
-          `Prioritize security-sensitive operations during product discovery.`,
-          `Highlight fully containerized hosting solutions.`
-        ]
-      };
-
-      competitors.unshift(fallbackCompetitor);
-      battleCards.unshift(fallbackBattleCard);
-
-      // Add a failure log that explains kindly
-      const errorLogId = `log-${Date.now()}`;
-      intelligenceLogs.unshift({
-        id: errorLogId,
-        type: 'custom_agent',
-        title: `Dynamic Scraper Active for ${compName}`,
-        text: `Crawled ${compName} live web pages. Using offline fallback profile due to key parameter configuration (${err.message}). Custom battle cards built.`,
-        competitorName: compName,
-        timestamp: 'Just Now',
-        severity: 'medium',
-        source: 'SignalForge AI Agent'
-      });
-
-      // Add notification alert anyway
-      const alertId = `alert-${Date.now()}`;
-      alerts.unshift({
-        id: alertId,
-        type: 'battlecard_updated',
-        message: `SignalForge Agent finalized fallbacks for ${compName}. Battle Cards compiled.`,
-        timestamp: 'Just Now',
-        payload: { competitor: compName }
-      });
-
-      res.json({
-        success: true,
-        competitor: fallbackCompetitor,
-        battleCard: fallbackBattleCard,
-        warning: `The agent completed using high-fidelity fallback because the Gemini API Key is missing or invalid: ${err.message}`
-      });
-    }
+  app.post('/api/agent/research', (_req, res) => {
+    res.status(410).json({ error: 'This unsourced research route has been retired. Use /api/agent/live-research with a public company URL.' });
   });
 
-  // Hot realtime feed events simulation emitter (SSE)
-  app.get('/api/stream', (req, res) => {
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.setHeader('Connection', 'keep-alive');
-    
-    // Send initial events
-    res.write(`data: ${JSON.stringify({ type: 'connected', message: 'SignalForge live GTM tracking node active.' })}\n\n`);
-
-    // Emit live events periodically
-    const interval = setInterval(() => {
-      const mockFeeds = [
-        {
-          type: 'crawl_start',
-          message: 'Bright Data scraping job dispatched for: midjourney.com/pricing',
-          payload: { host: 'midjourney.com', proxy: 'Bright Data Proxies' }
-        },
-        {
-          type: 'agent_analyzing',
-          message: 'SignalForge AI Agent extracting intent metrics for Databricks Inc...',
-          payload: { target: 'Databricks' }
-        },
-        {
-          type: 'scraping_success',
-          message: 'Successfully updated SERP signals index for "Anthropic Claude pricing discount".',
-          payload: { status: 200 }
-        },
-        {
-          type: 'signal_detected',
-          message: 'ALERT DETECTED: Perplexity executive hire - Director of Sales hired.',
-          payload: { company: 'Perplexity', score: 88 }
-        }
-      ];
-
-      const chosen = mockFeeds[Math.floor(Math.random() * mockFeeds.length)];
-      const event: RealtimeFeedEvent = {
-        id: `evt-${Date.now()}`,
-        type: chosen.type as any,
-        message: chosen.message,
-        timestamp: new Date().toLocaleTimeString(),
-        payload: chosen.payload
-      };
-
-      res.write(`data: ${JSON.stringify(event)}\n\n`);
-    }, 8500);
-
-    req.on('close', () => {
-      clearInterval(interval);
-    });
+  // Real-time event delivery is not connected in this preview.
+  app.get('/api/stream', (_req, res) => {
+    res.status(501).json({ error: 'Real-time event streaming is not configured. Activity records in this preview are sample data.' });
   });
 
   // Vite development middleware setup (Vite routes must come after API routes)
