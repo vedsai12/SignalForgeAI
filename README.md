@@ -55,6 +55,17 @@ The landing page's research form calls `POST /api/agent/live-research` with:
 
 The backend retrieves a public HTML page, extracts readable text and asks Gemini to produce a structured summary, signals, strengths, risks and evidence notes. Websites may block automated requests or return insufficient content; those conditions are returned as errors rather than replaced with fabricated results.
 
+
+## Deploy to Vercel
+
+1. Import this GitHub repository into Vercel and select the `feat/premium-saas-upgrade` branch for the preview deployment.
+2. Keep the detected Vite framework settings. The repository includes `vercel.json` and an Express catch-all serverless entrypoint at `api/[...path].ts`.
+3. In **Project → Settings → Environment Variables**, add `GEMINI_API_KEY` with your Gemini API key. Enable it for Preview and Production as appropriate; do not commit the key to Git.
+4. Deploy the preview branch and test the landing page plus `POST /api/agent/live-research`.
+5. Once validated, merge the pull request to `main` and deploy Production.
+
+The Express API is adapted to Vercel Functions. The current in-memory workspace data is not durable across serverless invocations, and the simulated SSE feed is not a production monitoring stream. Persistent storage and background jobs are still required for a real multi-user product.
+
 ## Important production work still required
 
 This repository is an active prototype, not yet a fully production-hardened multi-tenant SaaS. Before opening it to customers, complete:
