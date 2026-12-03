@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Competitor, BuyingSignal, IntelligenceLog, BattleCard, RealtimeFeedEvent } from '../types';
 
 export interface ResearchReport {
@@ -67,10 +67,10 @@ export const SignalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [researching, setResearching] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [latestResearch, setLatestResearch] = useState<ResearchReport | null>(null);
+  const firstLoad = useRef(true);
 
   const refreshData = useCallback(async () => {
-    const firstLoad = !lastUpdatedAt;
-    if (firstLoad) setLoading(true);
+    if (firstLoad.current) setLoading(true);
     else setRefreshing(true);
     try {
       const results = await Promise.all([
@@ -90,6 +90,7 @@ export const SignalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setAlerts(results[5]);
       setAnalyticsStats(results[6]);
       setApiHealthy(true);
+      firstLoad.current = false;
       setLastUpdatedAt(new Date().toISOString());
       setErrorMessage(null);
     } catch (error) {
@@ -99,7 +100,7 @@ export const SignalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setLoading(false);
       setRefreshing(false);
     }
-  }, [lastUpdatedAt]);
+  }, []);
 
   const runAiResearch = async (competitor: string, website?: string) => {
     setResearching(true);
