@@ -430,6 +430,53 @@ function getGeminiClient(): GoogleGenAI {
   return aiClient;
 }
 
+async function generateResearchWithFallback(ai: GoogleGenAI, prompt: string) {
+  const models = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+  let lastError: any;
+
+  for (const model of models) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const completion = await ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: { responseMimeType: 'application/json' }
+        });
+        return { completion, model };
+      } catch (error: any) {
+        lastError = error;
+        const status = Number(error?.status ?? error?.statusCode ?? error?.code ?? error?.response?.status ?? error?.error?.code);
+        const detail = String(error?.message ?? error?.error?.message ?? error ?? '').toLowerCase();
+        const temporarilyUnavailable =
+          status === 503 ||
+          status === 502 ||
+          status === 504 ||
+          detail.includes('unavailable') ||
+          detail.includes('high demand') ||
+          detail.includes('overload') ||
+          detail.includes('capacity');
+
+        if (!temporarilyUnavailable) throw error;
+        console.warn('Gemini model temporarily unavailable; trying fallback.', {
+          model,
+          attempt: attempt + 1,
+          status: status || undefined
+        });
+
+        // One bounded exponential retry per model; never retry permanent 4xx errors.
+        if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 800));
+      }
+    }
+  }
+
+  const detail = String(lastError?.message ?? lastError?.error?.message ?? '').trim();
+  throw new Error(
+    detail
+      ? `Gemini is temporarily overloaded on the primary and fallback models. Please try again shortly. (Last response: ${detail.slice(0, 240)})`
+      : 'Gemini is temporarily overloaded on the primary and fallback models. Please try again shortly.'
+  );
+}
+
 const liveResearchRateLimits = new Map<string, { count: number; resetAt: number }>();
 
 export async function createApp() {
@@ -462,10 +509,11 @@ export async function createApp() {
       if (!process.env.GEMINI_API_KEY) return res.status(503).json({error:'The page was retrieved, but AI analysis is not configured. Add GEMINI_API_KEY to the server environment.'});
       const ai=getGeminiClient();
       const prompt=`Analyze this retrieved public company webpage using ONLY the supplied content. Do not invent company facts, funding, hiring trends, prices, customer names or market metrics. If unsupported, say so in risks/unknowns. Return valid JSON with keys company (string), summary (string), signals (string array), strengths (string array), risks (string array), evidence (string array). Evidence must identify specific statements in the page. URL: ${page.url}\nTitle: ${extracted.title}\nDescription: ${extracted.description}\nPage content: ${extracted.text}`;
-      const completion=await ai.models.generateContent({model:'gemini-3.8-flash',contents:prompt,config:{responseMimeType:'application/json'}});
+      const generated = await generateResearchWithFallback(ai, prompt);
+      const completion = generated.completion;
       const data=JSON.parse((completion.text||'').trim());
       const list=(v:unknown)=>Array.isArray(v)?v.filter((x):x is string=>typeof x==='string').slice(0,5):[];
-      res.json({success:true,company:typeof data.company==='string'?data.company.slice(0,160):(extracted.title||parsed.hostname),url:page.url,title:extracted.title,description:extracted.description,summary:typeof data.summary==='string'?data.summary.slice(0,1600):'No summary returned.',signals:list(data.signals),strengths:list(data.strengths),risks:list(data.risks),evidence:list(data.evidence),analyzedAt:new Date().toISOString(),source:'Retrieved public webpage + Gemini'});
+      res.json({success:true,company:typeof data.company==='string'?data.company.slice(0,160):(extracted.title||parsed.hostname),url:page.url,title:extracted.title,description:extracted.description,summary:typeof data.summary==='string'?data.summary.slice(0,1600):'No summary returned.',signals:list(data.signals),strengths:list(data.strengths),risks:list(data.risks),evidence:list(data.evidence),analyzedAt:new Date().toISOString(),source:'Retrieved public webpage + Gemini',model:generated.model});
     } catch(error:any) {
       const normalize = (value:any, depth=0): string | null => {
         if (typeof value === 'string' && value.trim()) return value.trim();
