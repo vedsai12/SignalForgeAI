@@ -1,289 +1,73 @@
 # SignalForge AI
 
-Transforming the Live Web Into Revenue Intelligence.
+**Market intelligence for teams that move early.**
 
-![SignalForge AI Banner](./public/banner.png)
+SignalForge AI is a GTM research workspace for collecting public company information, synthesizing competitor context and turning findings into sales enablement.
 
-## Overview
+## Current application
 
-SignalForge AI is an autonomous GTM intelligence platform that continuously monitors competitors, buying signals, pricing changes, hiring trends, and market movements using AI agents powered by Bright Data infrastructure.
+The repository currently runs as a Vite + React + TypeScript frontend served by an Express + TypeScript backend.
 
-The platform transforms live web intelligence into:
+- Premium responsive marketing site and workspace entry point
+- Competitor, buying-signal, battle-card and intelligence-feed views
+- Live public-page research endpoint (`POST /api/agent/live-research`)
+- Gemini-powered synthesis of content retrieved from the submitted public webpage
+- Evidence and source-aware output; unsupported details should be called out as unknown
+- URL validation, public-address checks, redirect validation, request timeout and response-size limits for the live research route
 
-* AI-generated battle cards
-* competitor insights
-* realtime alerts
-* buying signals
-* revenue intelligence
+## Stack
 
-SignalForge AI helps enterprise sales, marketing, and revenue teams make faster and smarter decisions using real-time web intelligence.
+| Layer | Current implementation |
+|---|---|
+| Frontend | React 19, Vite 6, TypeScript |
+| Styling | Tailwind CSS 4, custom CSS |
+| Motion / charts | Motion, Recharts |
+| Backend | Node.js, Express |
+| AI | Google Gemini via `@google/genai` |
+| Existing state | In-memory server state |
 
----
-
-# Features
-
-## Competitor Monitoring
-
-Track:
-
-* pricing updates
-* hiring activity
-* product launches
-* company announcements
-* market positioning
-
-## Buying Signal Detection
-
-Detect:
-
-* enterprise expansion signals
-* hiring spikes
-* funding announcements
-* product adoption trends
-* market opportunities
-
-## AI Battle Cards
-
-Generate:
-
-* strengths & weaknesses
-* positioning strategy
-* objection handling
-* GTM recommendations
-
-## Live Intelligence Feed
-
-Realtime monitoring dashboard powered by autonomous AI agents.
-
-## Enterprise Analytics
-
-Visualize:
-
-* competitor trends
-* market movement
-* opportunity scoring
-* sentiment analysis
-
----
-
-# Tech Stack
-
-## Frontend
-
-* Next.js 15
-* TypeScript
-* Tailwind CSS
-* shadcn/ui
-* Framer Motion
-* Recharts
-
-## Backend
-
-* Node.js
-* Express.js
-* Socket.IO
-* Prisma ORM
-
-## AI & Automation
-
-* OpenAI GPT-5.5
-* LangGraph
-* LangChain
-* RAG Pipelines
-
-## Database & Infrastructure
-
-* PostgreSQL
-* Supabase
-* Redis
-
-## Bright Data Integration
-
-* Bright Data SERP API
-* Bright Data Web Scraper API
-* Bright Data Web Unlocker
-* Bright Data Scraping Browser
-* Bright Data MCP Server
-
----
-
-# Architecture
-
-```bash
-Web Sources
-     ↓
-Bright Data Infrastructure
-     ↓
-AI Research Agents
-     ↓
-Signal Detection Engine
-     ↓
-Market Intelligence Analysis
-     ↓
-Battle Cards & Insights
-     ↓
-Enterprise Revenue Teams
-```
-
----
-
-# Folder Structure
-
-```bash
-signalforge-ai/
-│
-├── apps/
-│   ├── web/          # Frontend
-│   └── server/       # Backend
-│
-├── packages/
-│   ├── ui/
-│   ├── types/
-│   ├── utils/
-│   └── config/
-│
-├── prisma/
-├── docker/
-├── docs/
-└── scripts/
-```
-
----
-
-# Installation
-
-## Clone Repository
-
-```bash
-git clone https://github.com/yourusername/signalforge-ai.git
-cd signalforge-ai
-```
-
----
-
-# Install Dependencies
+## Run locally
 
 ```bash
 npm install
+cp .env.example .env
+# Add your Gemini API key to .env
+npm run dev
 ```
 
----
+The Express server listens on port 3000 and serves the Vite app in development.
 
-# Environment Variables
-
-Create a `.env` file:
+## Environment variables
 
 ```env
-OPENAI_API_KEY=
-BRIGHTDATA_API_KEY=
-DATABASE_URL=
-REDIS_URL=
-NEXT_PUBLIC_API_URL=
+GEMINI_API_KEY=your_gemini_api_key
 ```
 
----
+Keep secrets on the server. Never expose provider keys through `VITE_*` or client-side code.
 
-# Run Development Server
+## Live public-page research
 
-## Frontend
+The landing page's research form calls `POST /api/agent/live-research` with:
 
-```bash
-cd apps/web
-npm run dev
+```json
+{ "url": "https://example.com" }
 ```
 
-## Backend
+The backend retrieves a public HTML page, extracts readable text and asks Gemini to produce a structured summary, signals, strengths, risks and evidence notes. Websites may block automated requests or return insufficient content; those conditions are returned as errors rather than replaced with fabricated results.
 
-```bash
-cd apps/server
-npm run dev
-```
+## Important production work still required
 
----
+This repository is an active prototype, not yet a fully production-hardened multi-tenant SaaS. Before opening it to customers, complete:
 
-# Key Modules
+1. Persistent PostgreSQL storage and migrations (replace in-memory state).
+2. Authentication, organization/workspace isolation and role-based authorization.
+3. A real Bright Data integration using the official API and credentials; current live-page research uses a controlled direct public-page fetch.
+4. A durable background job queue, scheduled monitoring and real event delivery.
+5. Rate limiting, abuse controls, observability, audit logs and automated tests.
+6. Deployment configuration, secrets management, domain and production smoke tests.
 
-## AI Research Agent
+Do not interpret sample records in the existing workspace as verified current market intelligence. The new live research flow is the source-backed entry point.
 
-Collects live intelligence using Bright Data APIs.
+## Repository
 
-## Signal Detection Agent
-
-Identifies:
-
-* buying intent
-* competitor expansion
-* pricing movement
-* market opportunities
-
-## Analysis Agent
-
-Converts raw web data into structured business intelligence.
-
-## Battle Card Agent
-
-Generates AI-powered competitor battle cards.
-
----
-
-# Use Cases
-
-* Enterprise GTM Intelligence
-* Competitor Monitoring
-* Revenue Operations
-* Market Research
-* Buying Signal Detection
-* AI Sales Intelligence
-* Strategic Positioning
-
----
-
-# Demo Flow
-
-1. Enter competitor name
-2. AI agents collect live web intelligence
-3. Buying signals are detected
-4. Market analysis is generated
-5. Battle cards are created
-6. Insights stream in realtime
-
----
-
-# Future Roadmap
-
-* CRM Integrations
-* Slack Alerts
-* Predictive Intelligence
-* Autonomous Outreach Agents
-* Multi-Agent Collaboration
-* Enterprise Workflow Automation
-
----
-
-# Why SignalForge AI?
-
-Modern GTM teams are overwhelmed by fragmented market information and outdated intelligence workflows.
-
-SignalForge AI transforms the constantly changing web into a realtime decision engine for enterprise revenue teams.
-
----
-
-# Powered By
-
-* Bright Data
-* OpenAI
-* LangGraph
-* Next.js
-* Supabase
-
----
-
-# Team
-
-Built for the Bright Data AI Infrastructure Hackathon.
-
----
-
-# License
-
-MIT License
+https://github.com/vedsai12/SignalForgeAI
