@@ -461,7 +461,7 @@ export async function createApp() {
       if (!process.env.GEMINI_API_KEY) return res.status(503).json({error:'The page was retrieved, but AI analysis is not configured. Add GEMINI_API_KEY to the server environment.'});
       const ai=getGeminiClient();
       const prompt=`Analyze this retrieved public company webpage using ONLY the supplied content. Do not invent company facts, funding, hiring trends, prices, customer names or market metrics. If unsupported, say so in risks/unknowns. Return valid JSON with keys company (string), summary (string), signals (string array), strengths (string array), risks (string array), evidence (string array). Evidence must identify specific statements in the page. URL: ${page.url}\nTitle: ${extracted.title}\nDescription: ${extracted.description}\nPage content: ${extracted.text}`;
-      const completion=await ai.models.generateContent({model:'gemini-3.5-flash',contents:prompt,config:{responseMimeType:'application/json'}});
+      const completion=await ai.models.generateContent({model:'gemini-3.8-flash',contents:prompt,config:{responseMimeType:'application/json'}});
       const data=JSON.parse((completion.text||'').trim());
       const list=(v:unknown)=>Array.isArray(v)?v.filter((x):x is string=>typeof x==='string').slice(0,5):[];
       res.json({success:true,company:typeof data.company==='string'?data.company.slice(0,160):(extracted.title||parsed.hostname),url:page.url,title:extracted.title,description:extracted.description,summary:typeof data.summary==='string'?data.summary.slice(0,1600):'No summary returned.',signals:list(data.signals),strengths:list(data.strengths),risks:list(data.risks),evidence:list(data.evidence),analyzedAt:new Date().toISOString(),source:'Retrieved public webpage + Gemini'});
@@ -592,7 +592,7 @@ Match this schema:
       const userPrompt = `Conduct deep competitor intelligence analysis for "${compName}" (URL: ${compSite}) as of May 2026. Make the response highly realistic, technical, and detailed for sales enablement battle cards. Avoid generic descriptions.`;
 
       const response = await ai.models.generateContent({
-        model: 'gemini-3.5-flash',
+        model: 'gemini-3.8-flash',
         contents: userPrompt,
         config: {
           systemInstruction: sysInstruction,
