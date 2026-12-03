@@ -1,5 +1,6 @@
-import { createApp } from '../server.ts';
+import serverBundle from '../server-build/server.cjs';
 
+const createApp = (serverBundle as any).createApp as () => Promise<any>;
 let appPromise: ReturnType<typeof createApp> | undefined;
 
 export default async function handler(req: any, res: any) {
