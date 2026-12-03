@@ -900,7 +900,7 @@ export async function createApp() {
       const pages = retrieved.filter(page => page.ok);
       if (!pages.length) return res.status(502).json({
         error: 'Bright Data could not retrieve any of the four public pages. Check the API key, Web Unlocker zone and company domain.',
-        failedPages: retrieved.map(page => ({ url: page.url, error: page.ok ? undefined : page.error }))
+        failedPages: retrieved.map(page => ({ url: page.url, error: 'error' in page ? page.error : undefined }))
       });
 
       const ai = getGeminiClient();
