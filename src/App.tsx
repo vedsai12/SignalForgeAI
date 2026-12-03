@@ -72,7 +72,7 @@ function ConsoleLayout() {
           <div className="flex items-center gap-4">
             <div className="px-3 py-1 bg-zinc-900 border border-zinc-800 rounded-full text-[11px] flex items-center gap-2 text-zinc-400 font-mono">
               <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse"></span>
-              Live Intelligence Stream
+              Workspace preview · sample data
             </div>
           </div>
         </header>
