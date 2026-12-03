@@ -1,5 +1,7 @@
 import express from 'express';
 import path from 'path';
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
 import { Competitor, BuyingSignal, IntelligenceLog, BattleCard, RealtimeFeedEvent } from './src/types';
@@ -385,6 +387,40 @@ let brightDataConfig = {
   averageResponseMs: 120
 };
 
+
+function isPrivateAddress(address: string): boolean {
+  if (isIP(address) === 4) { const p = address.split('.').map(Number); return p[0] === 10 || p[0] === 127 || p[0] === 0 || (p[0] === 169 && p[1] === 254) || (p[0] === 172 && p[1] >= 16 && p[1] <= 31) || (p[0] === 192 && p[1] === 168) || p[0] >= 224; }
+  if (isIP(address) === 6) { const a = address.toLowerCase(); return a === '::' || a === '::1' || a.startsWith('fc') || a.startsWith('fd') || a.startsWith('fe80:') || a.startsWith('::ffff:127.'); }
+  return true;
+}
+async function assertPublicTarget(target: URL): Promise<void> {
+  if (!['https:', 'http:'].includes(target.protocol) || target.username || target.password) throw new Error('Use a public HTTP or HTTPS URL without embedded credentials.');
+  const host = target.hostname.toLowerCase();
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) throw new Error('Private and local network targets are not allowed.');
+  const records = isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
+  if (!records.length || records.some(r => isPrivateAddress(r.address))) throw new Error('The target must resolve to a public internet address.');
+}
+async function retrievePublicPage(input: string): Promise<{url:string;html:string}> {
+  let target = new URL(input);
+  for (let i=0;i<=3;i++) {
+    await assertPublicTarget(target);
+    const response = await fetch(target, { redirect:'manual', signal:AbortSignal.timeout(12000), headers:{'User-Agent':'SignalForgeAI-Research/1.0','Accept':'text/html,application/xhtml+xml'} });
+    if ([301,302,303,307,308].includes(response.status)) { const loc=response.headers.get('location'); if (!loc || i===3) throw new Error('The website redirected too many times.'); target=new URL(loc,target); continue; }
+    if (!response.ok) throw new Error(`Website returned HTTP ${response.status}.`);
+    const type=response.headers.get('content-type')||'';
+    if (!type.includes('text/html') && !type.includes('application/xhtml+xml')) throw new Error('The supplied URL did not return an HTML page.');
+    if (Number(response.headers.get('content-length')||0)>1500000) throw new Error('The page is too large to analyze (limit 1.5 MB).');
+    return {url:target.toString(),html:(await response.text()).slice(0,1500000)};
+  }
+  throw new Error('Unable to retrieve the target website.');
+}
+function extractPageText(html:string) {
+  const title=(html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1]||'').replace(/<[^>]+>/g,' ').replace(/&amp;/g,'&').trim().slice(0,240);
+  const description=(html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i)?.[1]||html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i)?.[1]||'').slice(0,500);
+  const text=html.replace(/<(script|style|noscript|svg)[^>]*>[\\s\\S]*?<\\/\\1>/gi,' ').replace(/<(br|p|div|li|h[1-6]|section|article)[^>]*>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/\\s+/g,' ').trim();
+  return {title,description,text:text.slice(0,18000)};
+}
+
 // Lazy initialization of Gemini
 let aiClient: GoogleGenAI | null = null;
 function getGeminiClient(): GoogleGenAI {
@@ -410,6 +446,31 @@ async function startServer() {
   const PORT = 3000;
 
   app.use(express.json());
+
+
+  app.post('/api/agent/live-research', async (req, res) => {
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    if (!rawUrl || rawUrl.length > 2048) return res.status(400).json({error:'Enter a valid public company URL (maximum 2,048 characters).'});
+    let parsed: URL;
+    try { parsed = new URL(/^https?:\\/\\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`); }
+    catch { return res.status(400).json({error:'That URL is not valid. Try https://company.com.'}); }
+    try {
+      const page=await retrievePublicPage(parsed.toString());
+      const extracted=extractPageText(page.html);
+      if (extracted.text.length<120) return res.status(422).json({error:'The page did not contain enough readable text. Try a public About, Product or Pricing page.'});
+      if (!process.env.GEMINI_API_KEY) return res.status(503).json({error:'The page was retrieved, but AI analysis is not configured. Add GEMINI_API_KEY to the server environment.'});
+      const ai=getGeminiClient();
+      const prompt=`Analyze this retrieved public company webpage using ONLY the supplied content. Do not invent company facts, funding, hiring trends, prices, customer names or market metrics. If unsupported, say so in risks/unknowns. Return valid JSON with keys company (string), summary (string), signals (string array), strengths (string array), risks (string array), evidence (string array). Evidence must identify specific statements in the page. URL: ${page.url}\\nTitle: ${extracted.title}\\nDescription: ${extracted.description}\\nPage content: ${extracted.text}`;
+      const completion=await ai.models.generateContent({model:'gemini-3.5-flash',contents:prompt,config:{responseMimeType:'application/json'}});
+      const data=JSON.parse((completion.text||'').trim());
+      const list=(v:unknown)=>Array.isArray(v)?v.filter((x):x is string=>typeof x==='string').slice(0,5):[];
+      res.json({success:true,company:typeof data.company==='string'?data.company.slice(0,160):(extracted.title||parsed.hostname),url:page.url,title:extracted.title,description:extracted.description,summary:typeof data.summary==='string'?data.summary.slice(0,1600):'No summary returned.',signals:list(data.signals),strengths:list(data.strengths),risks:list(data.risks),evidence:list(data.evidence),analyzedAt:new Date().toISOString(),source:'Retrieved public webpage + Gemini'});
+    } catch(error:any) {
+      console.error('Live research failed:',error);
+      const message=error?.name==='TimeoutError'||error?.name==='AbortError'?'The website took too long to respond. Please try again.':(error?.message||'Unable to complete live research.');
+      res.status(502).json({error:message});
+    }
+  });
 
   // API Route - Get all competitors
   app.get('/api/competitors', (req, res) => {
