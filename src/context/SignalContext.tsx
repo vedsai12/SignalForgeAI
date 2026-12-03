@@ -1,45 +1,56 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { Competitor, BuyingSignal, IntelligenceLog, BattleCard, RealtimeFeedEvent } from '../types';
 
-interface BrightDataConfig {
-  serpApiEnabled: boolean;
-  webScraperEnabled: boolean;
-  scrapingBrowserEnabled: boolean;
-  webUnlockerEnabled: boolean;
-  scrapedCountToday: number;
-  proxyIpCount: number;
-  averageResponseMs: number;
+export interface ResearchReport {
+  success: boolean;
+  company: string;
+  url: string;
+  title?: string;
+  description?: string;
+  summary: string;
+  signals: string[];
+  strengths: string[];
+  risks: string[];
+  evidence: string[];
+  analyzedAt: string;
+  source: string;
 }
-
-interface AnalyticsStats {
-  overallConfidence: number;
-  overallUrgency: number;
-  totalPipeline: number;
-  targetCount: number;
-  sentimentStats: { name: string; score: number }[];
-  trendTimeline: { name: string; crawls: number; signals: number }[];
+export interface WorkspaceStatus {
+  environment: string;
+  dataSource: string;
+  ai: { provider: string; configured: boolean; model: string };
+  database: { configured: boolean; mode: string };
+  authentication: { enabled: boolean };
+  integrations: { brightData: { connected: boolean }; livePageResearch: { available: boolean } };
 }
-
 interface SignalContextProps {
   competitors: Competitor[];
   buyingSignals: BuyingSignal[];
   battleCards: BattleCard[];
   intelligenceLogs: IntelligenceLog[];
   alerts: RealtimeFeedEvent[];
-  brightDataConfig: BrightDataConfig;
-  analyticsStats: AnalyticsStats | null;
+  status: WorkspaceStatus | null;
+  analyticsStats: any;
   loading: boolean;
+  refreshing: boolean;
+  apiHealthy: boolean;
+  lastUpdatedAt: string | null;
   researching: boolean;
   errorMessage: string | null;
+  latestResearch: ResearchReport | null;
   refreshData: () => Promise<void>;
-  runAiResearch: (competitor: string, website?: string) => Promise<{ success: boolean; warning?: string }>;
-  toggleBrightDataService: (serviceKey: string) => Promise<void>;
-  addCustomAlert: (message: string, type?: string) => void;
-  selectedModel: string;
-  setSelectedModel: (model: string) => void;
+  runAiResearch: (competitor: string, website?: string) => Promise<{ success: boolean; warning?: string; report?: ResearchReport }>;
 }
-
 const SignalContext = createContext<SignalContextProps | undefined>(undefined);
+
+async function getJson<T>(path: string): Promise<T> {
+  const response = await fetch(path, { headers: { Accept: 'application/json' } });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.error || 'Request failed (' + response.status + ')');
+  }
+  return response.json();
+}
 
 export const SignalProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [competitors, setCompetitors] = useState<Competitor[]>([]);
@@ -47,141 +58,85 @@ export const SignalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [battleCards, setBattleCards] = useState<BattleCard[]>([]);
   const [intelligenceLogs, setIntelligenceLogs] = useState<IntelligenceLog[]>([]);
   const [alerts, setAlerts] = useState<RealtimeFeedEvent[]>([]);
-  
-  const [brightDataConfig, setBrightDataConfig] = useState<BrightDataConfig>({
-    serpApiEnabled: true,
-    webScraperEnabled: true,
-    scrapingBrowserEnabled: true,
-    webUnlockerEnabled: false,
-    scrapedCountToday: 1485,
-    proxyIpCount: 14210,
-    averageResponseMs: 120
-  });
-
-  const [analyticsStats, setAnalyticsStats] = useState<AnalyticsStats | null>(null);
+  const [status, setStatus] = useState<WorkspaceStatus | null>(null);
+  const [analyticsStats, setAnalyticsStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [apiHealthy, setApiHealthy] = useState(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [researching, setResearching] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [selectedModel, setSelectedModel] = useState('gemini-3.5-flash');
+  const [latestResearch, setLatestResearch] = useState<ResearchReport | null>(null);
 
-  const refreshData = async () => {
+  const refreshData = useCallback(async () => {
+    const firstLoad = !lastUpdatedAt;
+    if (firstLoad) setLoading(true);
+    else setRefreshing(true);
     try {
-      setErrorMessage(null);
-      
-      const [compRes, sigRes, bcRes, intelRes, alertRes, bdRes, analyticRes] = await Promise.all([
-        fetch('/api/competitors'),
-        fetch('/api/signals'),
-        fetch('/api/battlecards'),
-        fetch('/api/intelligence'),
-        fetch('/api/alerts'),
-        fetch('/api/brightdata'),
-        fetch('/api/analytics')
+      const results = await Promise.all([
+        getJson<WorkspaceStatus>('/api/status'),
+        getJson<Competitor[]>('/api/competitors'),
+        getJson<BuyingSignal[]>('/api/signals'),
+        getJson<BattleCard[]>('/api/battlecards'),
+        getJson<IntelligenceLog[]>('/api/intelligence'),
+        getJson<RealtimeFeedEvent[]>('/api/alerts'),
+        getJson<any>('/api/analytics')
       ]);
-
-      if (compRes.ok) setCompetitors(await compRes.json());
-      if (sigRes.ok) setBuyingSignals(await sigRes.json());
-      if (bcRes.ok) setBattleCards(await bcRes.json());
-      if (intelRes.ok) setIntelligenceLogs(await intelRes.json());
-      if (alertRes.ok) setAlerts(await alertRes.json());
-      if (bdRes.ok) setBrightDataConfig(await bdRes.json());
-      if (analyticRes.ok) setAnalyticsStats(await analyticRes.json());
-
-    } catch (err: any) {
-      console.warn('Unable to sync live server data. Applying premium mock state container:', err);
-      // Fallback is implicitly fine if the Express server hasn't rebooted yet, handled in the views
+      setStatus(results[0]);
+      setCompetitors(results[1]);
+      setBuyingSignals(results[2]);
+      setBattleCards(results[3]);
+      setIntelligenceLogs(results[4]);
+      setAlerts(results[5]);
+      setAnalyticsStats(results[6]);
+      setApiHealthy(true);
+      setLastUpdatedAt(new Date().toISOString());
+      setErrorMessage(null);
+    } catch (error) {
+      setApiHealthy(false);
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to reach the workspace API.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, [lastUpdatedAt]);
 
   const runAiResearch = async (competitor: string, website?: string) => {
     setResearching(true);
     setErrorMessage(null);
     try {
-      const res = await fetch('/api/agent/research', {
+      const supplied = (website || '').trim() || (competitor.includes('.') ? competitor.trim() : '');
+      if (!supplied) throw new Error('Enter the company website to run source-backed research.');
+      const url = /^https?:\/\//i.test(supplied) ? supplied : 'https://' + supplied;
+      const response = await fetch('/api/agent/live-research', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ competitor, website })
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ url })
       });
-
-      if (!res.ok) {
-        throw new Error(await res.text() || 'Failed to complete competitive analysis pipeline');
-      }
-
-      const report = await res.json();
-      await refreshData();
-      return { success: true, warning: report.warning };
-    } catch (err: any) {
-      setErrorMessage(err.message);
-      return { success: false };
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'The research request could not be completed.');
+      setLatestResearch(payload as ResearchReport);
+      return { success: true, report: payload as ResearchReport };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Research could not be completed.';
+      setErrorMessage(message);
+      return { success: false, warning: message };
     } finally {
       setResearching(false);
     }
   };
 
-  const toggleBrightDataService = async (serviceKey: string) => {
-    try {
-      const res = await fetch('/api/brightdata/toggle', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: serviceKey })
-      });
-      if (res.ok) {
-        const body = await res.json();
-        setBrightDataConfig(body.config);
-        await refreshData();
-      }
-    } catch (err) {
-      console.error('Error toggling Bright Data proxy service:', err);
-    }
-  };
+  useEffect(() => { void refreshData(); }, [refreshData]);
 
-  const addCustomAlert = (message: string, type: string = 'signal_detected') => {
-    const newAlert: RealtimeFeedEvent = {
-      id: `custom-alert-${Date.now()}`,
-      type: type as any,
-      message,
-      timestamp: 'Just Now'
-    };
-    setAlerts(prev => [newAlert, ...prev]);
-  };
-
-  useEffect(() => {
-    refreshData();
-    const interval = setInterval(refreshData, 10000); // Polling index
-    return () => clearInterval(interval);
-  }, []);
-
-  return (
-    <SignalContext.Provider
-      value={{
-        competitors,
-        buyingSignals,
-        battleCards,
-        intelligenceLogs,
-        alerts,
-        brightDataConfig,
-        analyticsStats,
-        loading,
-        researching,
-        errorMessage,
-        refreshData,
-        runAiResearch,
-        toggleBrightDataService,
-        addCustomAlert,
-        selectedModel,
-        setSelectedModel
-      }}
-    >
-      {children}
-    </SignalContext.Provider>
-  );
+  return <SignalContext.Provider value={{
+    competitors, buyingSignals, battleCards, intelligenceLogs, alerts, status, analyticsStats,
+    loading, refreshing, apiHealthy, lastUpdatedAt, researching, errorMessage, latestResearch,
+    refreshData, runAiResearch
+  }}>{children}</SignalContext.Provider>;
 };
 
 export const useSignal = () => {
   const context = useContext(SignalContext);
-  if (context === undefined) {
-    throw new Error('useSignal must be used within a SignalProvider Workspace');
-  }
+  if (!context) throw new Error('useSignal must be used within a SignalProvider Workspace');
   return context;
 };
