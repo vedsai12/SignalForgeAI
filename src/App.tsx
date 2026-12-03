@@ -1,10 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Activity, Command, LayoutDashboard, Users, Zap, Layers3, Radio, Settings, RefreshCw, Menu, Search, ArrowRight, Database } from 'lucide-react';
 import { SignalProvider, useSignal } from './context/SignalContext';
 import { LandingPage } from './components/LandingPage';
 import { Sidebar } from './components/Sidebar';
-import { DashboardView, CompetitorsView, SignalsView, BattleCardsView, LiveFeedView, SettingsView } from './components/WorkspaceScreens';
+const loadWorkspaceScreens = () => import('./components/WorkspaceScreens');
+const DashboardView = React.lazy(() => loadWorkspaceScreens().then(module => ({ default: module.DashboardView })));
+const CompetitorsView = React.lazy(() => loadWorkspaceScreens().then(module => ({ default: module.CompetitorsView })));
+const SignalsView = React.lazy(() => loadWorkspaceScreens().then(module => ({ default: module.SignalsView })));
+const BattleCardsView = React.lazy(() => loadWorkspaceScreens().then(module => ({ default: module.BattleCardsView })));
+const LiveFeedView = React.lazy(() => loadWorkspaceScreens().then(module => ({ default: module.LiveFeedView })));
+const SettingsView = React.lazy(() => loadWorkspaceScreens().then(module => ({ default: module.SettingsView })));
 
 const tabs = [
   { id: 'dashboard', label: 'Overview', icon: <LayoutDashboard size={16} /> },
@@ -84,7 +90,7 @@ function ConsoleLayout() {
           {!apiHealthy ? <div className="inline-warning">Workspace API is unavailable. Refresh to retry; previously loaded records remain visible.</div> : null}
           <AnimatePresence mode="wait">
             <motion.div key={currentTab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }} transition={{ duration: 0.2 }}>
-              {renderPage()}
+              <Suspense fallback={<div className="surface-panel workspace-loading"><span className="loading-orbit" /><strong>Opening workspace view</strong><p>Preparing intelligence panels…</p></div>}>{renderPage()}</Suspense>
             </motion.div>
           </AnimatePresence>
           <div className="workspace-footer">
