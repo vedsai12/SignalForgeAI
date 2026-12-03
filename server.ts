@@ -878,6 +878,49 @@ export async function createApp() {
     res.json(alerts);
   });
 
+  // Non-billable credential + dataset catalogue check. Does not start a scrape.
+  app.get('/api/brightdata/validate', async (_req, res) => {
+    const config = getBrightDataConfig();
+    res.setHeader('Cache-Control', 'no-store');
+    if (!config.apiKey || !config.datasetId) {
+      return res.status(503).json({
+        ok: false,
+        error: 'Missing BRIGHT_DATA_API_KEY or BRIGHT_DATA_FETCH_DATASET_ID in this Preview environment.',
+        apiKeyConfigured: Boolean(config.apiKey),
+        datasetIdConfigured: Boolean(config.datasetId)
+      });
+    }
+    try {
+      const endpoint = new URL('https://api.brightdata.com/datasets/v3/scrapers');
+      endpoint.searchParams.set('dataset_id', config.datasetId);
+      const response = await fetch(endpoint, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${config.apiKey}`, Accept: 'application/json' },
+        signal: AbortSignal.timeout(15000)
+      });
+      const raw = await response.text();
+      let payload: any = null;
+      try { payload = raw ? JSON.parse(raw) : null; } catch { /* keep response details sanitized */ }
+      const records = Array.isArray(payload) ? payload : Array.isArray(payload?.scrapers) ? payload.scrapers : [];
+      const match = records.find((item: any) => item?.dataset_id === config.datasetId || item?.id === config.datasetId);
+      const detail = typeof payload?.error === 'string'
+        ? payload.error
+        : typeof payload?.message === 'string' ? payload.message : '';
+      res.status(200).json({
+        ok: response.ok && Boolean(match),
+        providerStatus: response.status,
+        datasetIdConfigured: true,
+        apiKeyConfigured: true,
+        datasetFound: response.ok && Boolean(match),
+        datasetName: typeof match?.name === 'string' ? match.name : typeof match?.title === 'string' ? match.title : null,
+        providerMessage: detail || (response.ok ? (match ? 'Dataset ID is present in the Bright Data scraper catalogue.' : 'Bright Data accepted the catalogue request but returned no matching dataset.') : 'Bright Data rejected the catalogue lookup. Verify the API key and dataset ID.')
+      });
+    } catch (error: any) {
+      console.error('Bright Data dataset validation failed:', { message: error?.message, code: error?.code });
+      res.status(502).json({ ok: false, error: error?.message || 'Could not reach the Bright Data catalogue.' });
+    }
+  });
+
   // Bright Data Fetch API uses a dataset ID; no Web Unlocker zone is needed.
   app.get('/api/brightdata', (_req, res) => {
     const config = getBrightDataConfig();
