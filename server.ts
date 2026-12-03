@@ -638,7 +638,7 @@ export async function createApp() {
         try {
           const db = await getDatabase();
           const companyWebsite = new URL(page.url).origin.toLowerCase();
-          const competitorRows = await db`
+          const competitorRows = (await db`
             INSERT INTO sf_competitors (id, name, website, industry, profile)
             VALUES (${randomUUID()}, ${report.company}, ${companyWebsite}, '', ${JSON.stringify({ summary: report.summary, title: report.title, description: report.description })}::jsonb)
             ON CONFLICT (website) DO UPDATE SET
@@ -646,7 +646,7 @@ export async function createApp() {
               profile = sf_competitors.profile || EXCLUDED.profile,
               updated_at = now()
             RETURNING id
-          `;
+          `) as any[];
           const competitorId = competitorRows[0]?.id;
           const reportId = randomUUID();
           await db`
@@ -764,13 +764,13 @@ export async function createApp() {
   app.get('/api/saved-competitors', async (_req, res) => {
     try {
       const db = await getDatabase();
-      const rows = await db`
+      const rows = (await db`
         SELECT c.id, c.name, c.website, c.industry, c.notes, c.created_at, c.updated_at,
           (SELECT COUNT(*)::int FROM sf_research_reports r WHERE r.competitor_id = c.id) AS report_count
         FROM sf_competitors c
         ORDER BY c.updated_at DESC
         LIMIT 200
-      `;
+      `) as any[];
       res.setHeader('Cache-Control', 'no-store');
       res.json(rows.map(toSavedCompetitor));
     } catch (error: any) {
@@ -786,7 +786,7 @@ export async function createApp() {
       const industry = typeof req.body?.industry === 'string' ? req.body.industry.trim().slice(0, 160) : '';
       const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 4000) : '';
       const db = await getDatabase();
-      const rows = await db`
+      const rows = (await db`
         INSERT INTO sf_competitors (id, name, website, industry, notes)
         VALUES (${randomUUID()}, ${name}, ${website}, ${industry}, ${notes})
         ON CONFLICT (website) DO UPDATE SET
@@ -795,7 +795,7 @@ export async function createApp() {
           notes = EXCLUDED.notes,
           updated_at = now()
         RETURNING id, name, website, industry, notes, created_at, updated_at
-      `;
+      `) as any[];
       res.status(201).json(toSavedCompetitor(rows[0]));
     } catch (error: any) {
       res.status(error?.status || 500).json({ error: error?.message || 'Unable to save competitor.' });
@@ -811,7 +811,7 @@ export async function createApp() {
       const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 4000) : null;
       if (name !== null && !name) return res.status(400).json({ error: 'Company name cannot be empty.' });
       const db = await getDatabase();
-      const rows = await db`
+      const rows = (await db`
         UPDATE sf_competitors SET
           name = COALESCE(${name}, name),
           website = COALESCE(${website}, website),
@@ -820,7 +820,7 @@ export async function createApp() {
           updated_at = now()
         WHERE id = ${id}
         RETURNING id, name, website, industry, notes, created_at, updated_at
-      `;
+      `) as any[];
       if (!rows.length) return res.status(404).json({ error: 'Saved competitor not found.' });
       res.json(toSavedCompetitor(rows[0]));
     } catch (error: any) {
@@ -831,7 +831,7 @@ export async function createApp() {
   app.delete('/api/saved-competitors/:id', async (req, res) => {
     try {
       const db = await getDatabase();
-      const rows = await db`DELETE FROM sf_competitors WHERE id = ${String(req.params.id || '').slice(0, 80)} RETURNING id`;
+      const rows = (await db`DELETE FROM sf_competitors WHERE id = ${String(req.params.id || '').slice(0, 80)} RETURNING id`) as any[];
       if (!rows.length) return res.status(404).json({ error: 'Saved competitor not found.' });
       res.json({ success: true, id: rows[0].id });
     } catch (error: any) {
@@ -842,13 +842,13 @@ export async function createApp() {
   app.get('/api/research-reports', async (_req, res) => {
     try {
       const db = await getDatabase();
-      const rows = await db`
+      const rows = (await db`
         SELECT id, competitor_id, company, url, title, description, summary,
           signals, strengths, risks, evidence, source, model, analyzed_at
         FROM sf_research_reports
         ORDER BY analyzed_at DESC
         LIMIT 100
-      `;
+      `) as any[];
       res.setHeader('Cache-Control', 'no-store');
       res.json(rows.map(toResearchReport));
     } catch (error: any) {
@@ -859,7 +859,7 @@ export async function createApp() {
   app.delete('/api/research-reports/:id', async (req, res) => {
     try {
       const db = await getDatabase();
-      const rows = await db`DELETE FROM sf_research_reports WHERE id = ${String(req.params.id || '').slice(0, 80)} RETURNING id`;
+      const rows = (await db`DELETE FROM sf_research_reports WHERE id = ${String(req.params.id || '').slice(0, 80)} RETURNING id`) as any[];
       if (!rows.length) return res.status(404).json({ error: 'Research report not found.' });
       res.json({ success: true, id: rows[0].id });
     } catch (error: any) {
