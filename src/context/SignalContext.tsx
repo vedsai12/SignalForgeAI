@@ -66,7 +66,7 @@ export interface WorkspaceStatus {
   ai: { provider: string; configured: boolean; model: string };
   database: { configured: boolean; mode: string };
   authentication: { enabled: boolean };
-  integrations: { brightData: { connected: boolean; product?: string; apiKeyConfigured?: boolean; zoneConfigured?: boolean }; livePageResearch: { available: boolean } };
+  integrations: { brightData: { connected: boolean; product?: string; apiKeyConfigured?: boolean; datasetIdConfigured?: boolean }; livePageResearch: { available: boolean } };
 }
 interface SignalContextProps {
   competitors: Competitor[];

@@ -10,7 +10,7 @@ SignalForge AI is a GTM market-intelligence workspace for competitor context, bu
 - Recharts visualizations derived from the data currently loaded in the workspace
 - Public-page retrieval with URL validation, DNS checks, redirect validation, timeouts and response-size limits
 - Gemini synthesis with source evidence, strengths, risks and signals
-- Optional Bright Data Web Unlocker integration for four-page competitor scans (homepage, pricing, features and about)
+- Optional Bright Data Fetch API integration for four-page competitor scans (homepage, pricing, features and about)
 - Persisted competitor snapshots with exact-text pricing and feature comparisons across scans
 
 ## Data integrity
@@ -28,9 +28,9 @@ With Neon Postgres connected through Vercel Marketplace, successful research rep
 
 ## Bright Data competitor scans
 
-The multi-page scan requires both `BRIGHT_DATA_API_KEY` and `BRIGHT_DATA_UNLOCKER_ZONE` in the server environment, plus `GEMINI_API_KEY` and `DATABASE_URL`. The server calls Bright Data's Web Unlocker `POST https://api.brightdata.com/request` endpoint with `{ zone, url, format: "raw" }`. It attempts the homepage, `/pricing`, `/features` and `/about` paths; unavailable pages are skipped, and the scan fails if no page can be retrieved. Each scan stores its extracted summary and source-page references in `sf_competitor_snapshots` and compares exact normalized pricing/feature strings with the prior scan. The UI labels these as observed differences, not verified business changes. Scans are user-initiated; there are no scheduled crawls.
+The multi-page scan requires both `BRIGHT_DATA_API_KEY` and `BRIGHT_DATA_FETCH_DATASET_ID` in the server environment, plus `GEMINI_API_KEY` and `DATABASE_URL`. The server calls Bright Data's Fetch API synchronous `POST https://api.brightdata.com/datasets/v3/scrape?dataset_id=...&format=json` endpoint with a JSON `input` list of public URLs. It attempts the homepage, `/pricing`, `/features` and `/about` paths; unavailable pages are skipped, and the scan fails if no page can be retrieved. Each scan stores its extracted summary and source-page references in `sf_competitor_snapshots` and compares exact normalized pricing/feature strings with the prior scan. The UI labels these as observed differences, not verified business changes. Scans are user-initiated; there are no scheduled crawls.
 
-Create a Web Unlocker zone and API key in your Bright Data account. Review your plan and usage before running scans: a run can make up to four successful page requests.
+Create or select the Bright Data Fetch API “Collect by URL” dataset and copy its dataset ID. The current implementation sends one synchronous batch of up to four URLs. Requests that exceed the synchronous response window may return a snapshot ID; background polling is not yet implemented in this Preview. Review your plan and usage before running scans: a run can make up to four successful page requests.
 
 ## Local development
 
@@ -47,7 +47,7 @@ npm run dev
 GEMINI_API_KEY=your_gemini_api_key
 DATABASE_URL=your_neon_pooled_postgres_url
 BRIGHT_DATA_API_KEY=your_bright_data_api_key
-BRIGHT_DATA_UNLOCKER_ZONE=your_web_unlocker_zone_name
+BRIGHT_DATA_FETCH_DATASET_ID=your_web_unlocker_zone_name
 ```
 
 `DATABASE_URL` is injected by the Neon Vercel Marketplace integration. Use the pooled connection string. The app initializes its two workspace tables idempotently on the first database-backed request; the matching SQL is also checked into `migrations/0001_workspace.sql`.
