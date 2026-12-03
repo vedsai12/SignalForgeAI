@@ -1,445 +1,183 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Radar, Shield, Globe, Award, Sparkles, AlertCircle, ArrowRight, Server, Search, Database, RefreshCw, Cpu, Activity, ArrowUpRight } from 'lucide-react';
+import {
+  ArrowRight, ArrowUpRight, Activity, Radar, ShieldCheck, Globe2, Sparkles,
+  BrainCircuit, ChartNoAxesCombined, Zap, Search, CheckCircle2, LoaderCircle,
+  Menu, X, Github, LockKeyhole, Database, Workflow
+} from 'lucide-react';
 
-interface LandingPageProps {
-  onEnterConsole: () => void;
-}
+interface LandingPageProps { onEnterConsole: () => void; }
+
+type ResearchResult = {
+  success: boolean;
+  company: string;
+  url: string;
+  title?: string;
+  description?: string;
+  summary: string;
+  signals: string[];
+  strengths: string[];
+  risks: string[];
+  evidence: string[];
+  analyzedAt: string;
+  source: string;
+};
+
+const features = [
+  { icon: Radar, number: '01', title: 'Continuous market radar', body: 'Watch competitor websites, product pages, pricing and public announcements for meaningful change.' },
+  { icon: BrainCircuit, number: '02', title: 'Evidence-led AI analysis', body: 'Turn collected source material into concise intelligence, with evidence kept alongside every insight.' },
+  { icon: ChartNoAxesCombined, number: '03', title: 'Buying-signal discovery', body: 'Surface hiring, expansion, funding and technology signals that may indicate a new opportunity.' },
+  { icon: ShieldCheck, number: '04', title: 'Sales-ready battle cards', body: 'Give revenue teams practical positioning, strengths, risks and objection-handling context.' }
+];
+
+const workflow = [
+  { icon: Globe2, title: 'Collect', body: 'Retrieve public pages and source material.' },
+  { icon: BrainCircuit, title: 'Understand', body: 'Use AI to structure and interpret evidence.' },
+  { icon: Zap, title: 'Activate', body: 'Turn findings into GTM actions and alerts.' }
+];
 
 export const LandingPage: React.FC<LandingPageProps> = ({ onEnterConsole }) => {
-  const [demoUrl, setDemoUrl] = useState('cursor.com');
-  const [demoStatus, setDemoStatus] = useState<'idle' | 'scraping' | 'analyzing' | 'done'>('idle');
-  const [scrapedResult, setScrapedResult] = useState<any>(null);
+  const [url, setUrl] = useState('https://www.notion.so');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<ResearchResult | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
-  const stats = [
-    { label: 'Active Web Agents', value: '14,200+' },
-    { label: 'Signals Scraped / Day', value: '4.8M+' },
-    { label: 'Scraping Accuracy', value: '99.94%' },
-    { label: 'Average Signal Latency', value: '<2.4s' }
-  ];
-
-  const features = [
-    {
-      icon: <Globe className="w-6 h-6 text-emerald-400" />,
-      title: 'Autonomous Bright Data Crawling',
-      description: 'Harness the Web Scraper, Scraping Browser, and SERP APIs to bypass blocking, CAPTCHAs, and geofences for raw, uninterrupted market access.'
-    },
-    {
-      icon: <Cpu className="w-6 h-6 text-cyan-400" />,
-      title: 'Multimodal AI Reasoning Agents',
-      description: 'Powered by Gemini models to parse extracted structures and automatically synthesize competitor core updates, positioning tactics, and hires.'
-    },
-    {
-      icon: <Activity className="w-6 h-6 text-violet-400" />,
-      title: 'High-Velocity Buying Intent',
-      description: 'Isolate company expansion patterns, job listings surges, and technical stacks migration paths. Calculate real-time priority scores.'
-    },
-    {
-      icon: <Shield className="w-6 h-6 text-red-400" />,
-      title: 'Enterprise Battle Cards',
-      description: 'Arm your revenue team with dynamic strengths mapping, weaknesses metrics, and instant counter-arguments optimized for technical objection Handling.'
+  const runResearch = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError('');
+    setResult(null);
+    setBusy(true);
+    try {
+      const response = await fetch('/api/agent/live-research', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url })
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || 'Research could not be completed.');
+      setResult(payload);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
+    } finally {
+      setBusy(false);
     }
-  ];
-
-  const agentWorkflowSteps = [
-    {
-      step: '01',
-      title: 'Bright Data Extraction',
-      desc: 'Scrapes web-wide content, pricing paths, and forum threads at scale without detection.',
-      color: 'border-emerald-500/30 text-emerald-400'
-    },
-    {
-      step: '02',
-      title: 'Neural Synthesizer',
-      desc: 'Gemini models filter noise, extract concrete events schema, and assign contextual business impact.',
-      color: 'border-cyan-500/30 text-cyan-400'
-    },
-    {
-      step: '03',
-      title: 'Revenue Dispatch',
-      desc: 'Pushes real-time notifications, objection pitches, and GTM opportunities directly to your CRM.',
-      color: 'border-violet-500/30 text-violet-400'
-    }
-  ];
-
-  const handleDemoScrape = () => {
-    if (!demoUrl.trim()) return;
-    setDemoStatus('scraping');
-    
-    setTimeout(() => {
-      setDemoStatus('analyzing');
-      
-      setTimeout(() => {
-        setDemoStatus('done');
-        setScrapedResult({
-          competitor: demoUrl.replace('.com', '').toUpperCase(),
-          industries: 'Artificial Intelligence & Developer Platforms',
-          inferredPricing: '$20 / User (Pro Tier) - Capped Unlimited Requests',
-          detectedSignal: 'Hiring volume for Compiler Developers surged +18% on EU boards.',
-          marketSentiment: 'Strong Positive (+89%)'
-        });
-      }, 1500);
-    }, 1500);
   };
 
   return (
-    <div id="landing-page-root" className="min-h-screen bg-[#030303] text-zinc-100 selection:bg-emerald-500/30 relative overflow-hidden font-sans">
-      
-      {/* Decorative Blur Orbs */}
-      <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] rounded-full bg-emerald-500/5 blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[20%] right-[-10%] w-[600px] h-[600px] rounded-full bg-violet-600/5 blur-[150px] pointer-events-none" />
-      <div className="absolute top-[40%] left-[40%] w-[400px] h-[400px] rounded-full bg-cyan-500/5 blur-[120px] pointer-events-none" />
-
-      {/* Dynamic Grid Background */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#1f1f2e_1px,transparent_1px),linear-gradient(to_bottom,#1f1f2e_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_100%)] opacity-20 pointer-events-none" />
-
-      {/* Global Landing Navbar */}
-      <header className="border-b border-zinc-800/60 sticky top-0 bg-[#030303]/80 backdrop-blur-md z-40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-18 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 bg-linear-to-tr from-emerald-600 to-cyan-500 rounded-lg flex items-center justify-center shadow-lg shadow-emerald-500/10">
-              <Sparkles className="w-5 h-5 text-black" />
-            </div>
-            <div>
-              <span className="font-display font-medium text-lg tracking-tight bg-linear-to-r from-zinc-100 to-zinc-400 bg-clip-text text-transparent">
-                SignalForge <span className="text-emerald-400 font-bold">AI</span>
-              </span>
-              <span className="text-[10px] font-mono block text-zinc-500">ENTERPRISE SAAS GTM</span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-4">
-            <button 
-              id="enter-console-nav-btn"
-              onClick={onEnterConsole}
-              className="px-4.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 hover:border-zinc-600 text-sm font-medium transition-all duration-300 flex items-center gap-2"
-            >
-              Enterprise Login <ArrowRight className="w-4 h-4 text-emerald-400" />
-            </button>
-            <button 
-              id="launch-console-btn-1"
-              onClick={onEnterConsole}
-              className="px-4.5 py-2 rounded-lg bg-linear-to-r from-emerald-500 to-cyan-500 text-black hover:opacity-90 text-sm font-semibold cursor-pointer transition-all duration-300 shadow-md shadow-emerald-500/20"
-            >
-              Launch Console
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* HERO SECTION */}
-      <section className="relative pt-20 pb-16 px-4">
-        <div className="max-w-5xl mx-auto text-center">
-          
-          <motion.div 
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-            className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-900/80 border border-zinc-800 mb-6 text-xs text-zinc-400 font-mono"
-          >
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            Empowering global revenue teams with real-time intent
-          </motion.div>
-
-          <motion.h1 
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.1 }}
-            className="text-4xl sm:text-6xl font-display font-bold tracking-tight text-white leading-none"
-          >
-            Transform the Live Web Into <br />
-            <span className="bg-linear-to-r from-emerald-400 via-cyan-400 to-violet-400 bg-clip-text text-transparent font-extrabold">
-              Revenue Intelligence
+    <div className="sf-site min-h-screen bg-[#08090c] text-white selection:bg-cyan-300/30">
+      <div className="sf-noise" />
+      <header className="sf-nav sticky top-0 z-50 border-b border-white/[0.07]">
+        <div className="mx-auto flex h-[76px] max-w-[1240px] items-center justify-between px-5 lg:px-8">
+          <a href="#" className="flex items-center gap-3" aria-label="SignalForge home">
+            <span className="sf-mark"><Activity size={19} strokeWidth={2.5} /></span>
+            <span className="leading-tight">
+              <span className="block text-[16px] font-semibold tracking-[-0.04em]">signalforge<span className="text-cyan-300">.</span></span>
+              <span className="mt-1 block text-[9px] font-medium uppercase tracking-[0.22em] text-slate-500">Market intelligence</span>
             </span>
-          </motion.h1>
-
-          <motion.p 
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.2 }}
-            className="mt-6 text-lg text-zinc-400 max-w-2xl mx-auto leading-relaxed"
-          >
-            SignalForge AI continuously monitors competitors, buying signals, and market movements using autonomous AI agents powered by Bright Data infrastructure.
-          </motion.p>
-
-          <motion.div 
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, delay: 0.3 }}
-            className="mt-10 flex flex-wrap justify-center gap-4"
-          >
-            <button 
-              id="hero-cta-launch"
-              onClick={onEnterConsole}
-              className="px-8 py-4 rounded-xl bg-linear-to-r from-emerald-500 via-cyan-500 to-emerald-400 text-black font-semibold text-base transition-all duration-300 hover:scale-[1.02] shadow-xl shadow-emerald-500/10 cursor-pointer flex items-center gap-2 group"
-            >
-              Access GTM Command Center
-              <ArrowRight className="w-5 h-5 transition-transform group-hover:translate-x-1" />
-            </button>
-            <a 
-              href="#sandbox"
-              className="px-8 py-4 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-800/60 font-medium text-zinc-300 text-base transition-all duration-300 flex items-center gap-2"
-            >
-              Simulate Live Scrape
-            </a>
-          </motion.div>
-        </div>
-      </section>
-
-      {/* STATS STRIP */}
-      <section className="border-y border-zinc-900 bg-black/40 py-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-8 text-center">
-            {stats.map((st, i) => (
-              <div key={i} className="space-y-1">
-                <div className="text-3xl font-display font-bold text-white tracking-tight bg-linear-to-b from-white to-zinc-400 bg-clip-text text-transparent">{st.value}</div>
-                <div className="text-xs font-mono text-zinc-500 uppercase tracking-widest">{st.label}</div>
-              </div>
-            ))}
+          </a>
+          <nav className="hidden items-center gap-8 text-[13px] text-slate-400 md:flex">
+            <a className="transition hover:text-white" href="#platform">Platform</a>
+            <a className="transition hover:text-white" href="#workflow">How it works</a>
+            <a className="transition hover:text-white" href="#research">Live research</a>
+          </nav>
+          <div className="hidden items-center gap-3 md:flex">
+            <a href="https://github.com/vedsai12/SignalForgeAI" target="_blank" rel="noreferrer" className="sf-quiet-link"><Github size={15} /> GitHub</a>
+            <button onClick={onEnterConsole} className="sf-button sf-button-small">Open workspace <ArrowUpRight size={15} /></button>
           </div>
-        </div>
-      </section>
-
-      {/* CORE FEATURES GRID */}
-      <section className="py-24 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative">
-        <div className="text-center max-w-3xl mx-auto mb-16">
-          <h2 className="text-3xl font-display font-bold text-white tracking-tight">
-            Autonomous GTM Intelligence Capabilities
-          </h2>
-          <p className="text-sm text-zinc-400 mt-2">
-            Automating the operational process of competitor intelligence so reps focus entirely on closed-won cycles.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {features.map((feat, i) => (
-            <div 
-              key={i} 
-              className="glass-panel p-6 rounded-2xl relative group overflow-hidden transition-all duration-300 hover:border-zinc-700/80"
-            >
-              <div className="w-12 h-12 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-5 group-hover:scale-110 transition-transform duration-300">
-                {feat.icon}
-              </div>
-              <h3 className="text-lg font-semibold text-white mb-2 group-hover:text-emerald-400 transition-colors">
-                {feat.title}
-              </h3>
-              <p className="text-sm text-zinc-400 leading-relaxed">
-                {feat.description}
-              </p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* LIVE INTELLIGENCE PREVIEW (SANDBOX) */}
-      <section id="sandbox" className="py-20 bg-zinc-950/40 border-t border-zinc-900 px-4">
-        <div className="max-w-5xl mx-auto">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-            
-            <div className="lg:col-span-5 space-y-6">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-400 font-mono">
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Live Crawler Simulator
-              </div>
-              <h2 className="text-3xl font-display font-bold text-white tracking-tight leading-tight">
-                Instantly Analyze Any Digital Footprint
-              </h2>
-              <p className="text-sm text-zinc-400 leading-relaxed">
-                Enter any enterprise domain below. SignalForge AI will simulate a multi-layered proxy retrieval job using Bright Data Scraping Browser to fetch the site metadata, followed by AI-synthesized categorization.
-              </p>
-
-              <div className="space-y-4">
-                <div className="relative">
-                  <span className="absolute left-3 top-3.5 text-zinc-500 text-sm font-mono">https://</span>
-                  <input 
-                    type="text" 
-                    value={demoUrl}
-                    onChange={(e) => setDemoUrl(e.target.value)}
-                    placeholder="example.com"
-                    className="w-full bg-zinc-900 border border-zinc-800 focus:border-emerald-500 rounded-xl py-3.5 pl-17 pr-4 text-sm text-white font-mono outline-hidden focus:ring-1 focus:ring-emerald-500/50"
-                  />
-                </div>
-                <button 
-                  id="sandbox-trigger-btn"
-                  onClick={handleDemoScrape}
-                  disabled={demoStatus === 'scraping' || demoStatus === 'analyzing'}
-                  className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 text-black hover:opacity-90 font-semibold text-sm transition-all duration-300 cursor-pointer flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/10"
-                >
-                  {demoStatus === 'idle' && <>Analyze Endpoint <ArrowUpRight className="w-4 h-4" /></>}
-                  {demoStatus === 'scraping' && <>Scraping Web Targets (Bright Data)...</>}
-                  {demoStatus === 'analyzing' && <>AI Engine Structuring Data...</>}
-                  {demoStatus === 'done' && <>Analysis Complete, Re-run Audit <ArrowRight className="w-4 h-4" /></>}
-                </button>
-              </div>
-            </div>
-
-            <div className="lg:col-span-7">
-              <div className="glass-panel rounded-2xl border border-zinc-800 overflow-hidden shadow-2xl relative">
-                
-                {/* Terminal Header */}
-                <div className="bg-zinc-900/60 px-4 py-3 border-b border-zinc-800 flex items-center justify-between">
-                  <div className="flex gap-1.5">
-                    <span className="w-3 h-3 rounded-full bg-red-500/50" />
-                    <span className="w-3 h-3 rounded-full bg-yellow-500/50" />
-                    <span className="w-3 h-3 rounded-full bg-emerald-500/50" />
-                  </div>
-                  <span className="text-[11px] font-mono text-zinc-500">bright_data_scraping_browser.sh</span>
-                  <div className="w-14" />
-                </div>
-
-                {/* Terminal Content */}
-                <div className="p-6 font-mono text-xs text-zinc-400 space-y-4 min-h-76 flex flex-col justify-between">
-                  {demoStatus === 'idle' && (
-                    <div className="space-y-2 text-center my-auto">
-                      <Search className="w-8 h-8 text-zinc-600 mx-auto animate-pulse" />
-                      <p className="text-zinc-500">Telemetry engine ready. Provide domain URL to test extraction pipeline.</p>
-                    </div>
-                  )}
-
-                  {(demoStatus === 'scraping' || demoStatus === 'analyzing') && (
-                    <div className="space-y-3">
-                      <div className="flex items-center gap-2 text-emerald-400 font-semibold">
-                        <Activity className="w-4 h-4 animate-spin text-emerald-400" />
-                        <span>[ESTABLISHING BRIGHT DATA SCRAPING SESSION]</span>
-                      </div>
-                      <p className="text-zinc-500">Connecting to proxy pool: 14,210 active IP nodes available...</p>
-                      <p className="text-zinc-300">✓ Target reached: {demoUrl}</p>
-                      
-                      {demoStatus === 'analyzing' && (
-                        <>
-                          <p className="text-cyan-400 animate-pulse">⚙ [AGENT] Invoking intelligent model parser (gemini-3.5-flash)...</p>
-                          <p className="text-zinc-500">Extracting competitive pricing arrays and sentiment shifts...</p>
-                        </>
-                      )}
-                    </div>
-                  )}
-
-                  {demoStatus === 'done' && scrapedResult && (
-                    <div className="space-y-3.5">
-                      <div className="flex items-center justify-between border-b border-zinc-800/80 pb-2">
-                        <span className="text-emerald-400 font-bold flex items-center gap-1">
-                          <Sparkles className="w-3.5 h-3.5" /> AGENT ANALYSIS SUCCESS:
-                        </span>
-                        <span className="text-[10px] text-zinc-500">Latency: 142ms</span>
-                      </div>
-                      <div className="grid grid-cols-3 gap-2 py-1">
-                        <span className="text-zinc-500">Competitor:</span>
-                        <span className="text-white col-span-2">{scrapedResult.competitor}</span>
-                      </div>
-                      <div className="grid grid-cols-3 gap-2 py-1">
-                        <span className="text-zinc-500">Industry Sector:</span>
-                        <span className="text-zinc-300 col-span-2">{scrapedResult.industries}</span>
-                      </div>
-                      <div className="grid grid-cols-3 gap-2 py-1">
-                        <span className="text-zinc-500">Detected Plans:</span>
-                        <span className="text-cyan-400 col-span-2">{scrapedResult.inferredPricing}</span>
-                      </div>
-                      <div className="grid grid-cols-3 gap-2 py-1">
-                        <span className="text-zinc-500">Intelligent Signal:</span>
-                        <span className="text-zinc-300 col-span-2">{scrapedResult.detectedSignal}</span>
-                      </div>
-                      <div className="grid grid-cols-3 gap-2 py-1">
-                        <span className="text-zinc-500">Sentiment Engine:</span>
-                        <span className="text-emerald-400 font-semibold col-span-2">{scrapedResult.marketSentiment}</span>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="text-[10px] text-zinc-600 border-t border-zinc-900 pt-3 flex justify-between">
-                    <span>IP Mapped: 185.22.148.10 (BRIGHT_DATA_UK)</span>
-                    <span className="text-emerald-500/80 animate-pulse">● SERVICE STATE: STREAMING</span>
-                  </div>
-
-                </div>
-              </div>
-            </div>
-
-          </div>
-        </div>
-      </section>
-
-      {/* AI AGENT WORKFLOW */}
-      <section className="py-24 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center max-w-2xl mx-auto mb-16">
-          <h2 className="text-3xl font-display font-bold text-white tracking-tight">
-            Multi-Agent GTM Workflows
-          </h2>
-          <p className="text-sm text-zinc-400 mt-2">
-            No manual curation. Each specialist agent runs distinct web operations pipelines.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-          {agentWorkflowSteps.map((step, idx) => (
-            <div key={idx} className="glass-panel p-8 rounded-2xl border border-zinc-800 relative">
-              <div className="absolute top-4 right-6 text-5xl font-extrabold text-zinc-800/40 select-none">
-                {step.step}
-              </div>
-              <h3 className={`text-lg font-bold mb-3 ${step.color.includes('emerald') ? 'text-emerald-400' : step.color.includes('cyan') ? 'text-cyan-400' : 'text-violet-400'}`}>
-                {step.title}
-              </h3>
-              <p className="text-sm text-zinc-400 leading-relaxed">
-                {step.desc}
-              </p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* BRIGHT DATA ARCHITECTURE BANNER */}
-      <section className="py-20 bg-zinc-950 border-t border-b border-zinc-900 px-4 relative">
-        <div className="max-w-4xl mx-auto text-center space-y-6">
-          <Globe className="w-12 h-12 text-emerald-400 mx-auto animate-pulse" />
-          <h2 className="text-2xl sm:text-3.5xl font-display font-medium text-white tracking-tight">
-            Empowered by Bright Data Infrastructure
-          </h2>
-          <p className="text-sm text-zinc-400 leading-relaxed max-w-2xl mx-auto">
-            SignalForge AI leverages Bright Data Web Scraping and SERP infrastructure, ensuring zero geoblocking, fast rendering of complex client-side applications via sandboxed Scraping Browser containers, and constant IP rotation.
-          </p>
-          <div className="flex flex-wrap justify-center gap-4 text-xs font-mono text-zinc-500">
-            <span className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800">✓ Web Scraper API</span>
-            <span className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800">✓ SERP Intelligence API</span>
-            <span className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800">✓ Scraping Browser Node</span>
-            <span className="px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800">✓ Web Unlocker Captcha bypass</span>
-          </div>
-        </div>
-      </section>
-
-      {/* FINAL CALL TO ACTION */}
-      <section className="py-24 px-4 text-center">
-        <div className="max-w-3xl mx-auto space-y-8 glass-panel py-12 px-6 sm:px-12 rounded-3xl border border-zinc-800/80 relative">
-          <div className="absolute top-0 left-1/2 -translate-x-1/2 w-40 h-[1px] bg-gradient-to-r from-transparent via-emerald-500 to-transparent" />
-          
-          <h2 className="text-3xl sm:text-4xl font-display font-bold text-white tracking-tight">
-            Ready to Out-Scrape Your Competitors?
-          </h2>
-          <p className="text-sm text-zinc-400 max-w-xl mx-auto">
-            Unlock complete market visibility. Access our autonomous GTM suite now to start compiling intelligent battle cards in real-time.
-          </p>
-          
-          <button 
-            id="landing-cta-bottom"
-            onClick={onEnterConsole}
-            className="px-8 py-4.5 rounded-xl bg-gradient-to-r from-emerald-500 via-cyan-500 to-violet-500 text-black font-bold hover:opacity-95 transition-all duration-300 hover:scale-[1.02] shadow-xl shadow-cyan-500/10 cursor-pointer"
-          >
-            Launch GTM Suite Console
+          <button className="rounded-lg border border-white/10 p-2 text-slate-300 md:hidden" onClick={() => setMobileOpen(v => !v)} aria-label="Toggle navigation">
+            {mobileOpen ? <X size={19} /> : <Menu size={19} />}
           </button>
         </div>
-      </section>
+        {mobileOpen && <div className="border-t border-white/10 bg-[#0b0d12] px-5 py-4 md:hidden"><div className="flex flex-col gap-4 text-sm text-slate-300"><a href="#platform" onClick={() => setMobileOpen(false)}>Platform</a><a href="#workflow" onClick={() => setMobileOpen(false)}>How it works</a><a href="#research" onClick={() => setMobileOpen(false)}>Live research</a><button onClick={onEnterConsole} className="sf-button w-full">Open workspace <ArrowRight size={15} /></button></div></div>}
+      </header>
 
-      {/* FOOTER */}
-      <footer className="border-t border-zinc-900 py-12 text-center text-xs text-zinc-650">
-        <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row justify-between items-center gap-4">
-          <p>© 2026 SignalForge AI. Licensed for enterprise competitive enablement teams. Built with Bright Data proxies.</p>
-          <div className="flex gap-4 text-zinc-500 font-mono">
-            <a href="#" className="hover:text-emerald-400 transition-colors">Documentation</a>
-            <span>•</span>
-            <a href="#" className="hover:text-emerald-400 transition-colors">Privacy Policy</a>
-            <span>•</span>
-            <a href="#" className="hover:text-emerald-400 transition-colors">Term of Service</a>
+      <main>
+        <section className="sf-hero relative overflow-hidden px-5 pb-24 pt-20 lg:pb-32 lg:pt-28">
+          <div className="sf-hero-glow" />
+          <div className="relative mx-auto max-w-[1080px] text-center">
+            <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .55 }} className="sf-eyebrow mx-auto mb-8">
+              <span className="sf-live-dot" /> INTELLIGENCE THAT MOVES AT MARKET SPEED
+            </motion.div>
+            <motion.h1 initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .65, delay: .08 }} className="mx-auto max-w-[980px] text-[clamp(3.2rem,8vw,6.7rem)] font-semibold leading-[.98] tracking-[-.075em]">
+              See the market.<br /><span className="sf-gradient-text">Move before it does.</span>
+            </motion.h1>
+            <motion.p initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .65, delay: .16 }} className="mx-auto mt-8 max-w-[650px] text-[16px] leading-8 text-slate-400 sm:text-[18px]">
+              SignalForge turns public web intelligence into a sharper view of your competitors, emerging buying signals and the next move for your revenue team.
+            </motion.p>
+            <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .6, delay: .24 }} className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
+              <button onClick={onEnterConsole} className="sf-button sf-button-large">Explore the workspace <ArrowRight size={17} /></button>
+              <a href="#research" className="sf-button sf-button-secondary sf-button-large">Try live company research <Search size={16} /></a>
+            </motion.div>
+            <div className="mt-12 flex flex-wrap items-center justify-center gap-x-7 gap-y-3 text-[11px] uppercase tracking-[.16em] text-slate-600">
+              <span className="flex items-center gap-2"><LockKeyhole size={13} /> API keys stay server-side</span>
+              <span className="flex items-center gap-2"><Database size={13} /> Source-aware insights</span>
+              <span className="flex items-center gap-2"><Workflow size={13} /> Built for GTM teams</span>
+            </div>
           </div>
-        </div>
-      </footer>
+          <motion.div initial={{ opacity: 0, y: 28 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .8, delay: .32 }} className="relative mx-auto mt-20 max-w-[1120px]">
+            <div className="sf-dashboard-frame">
+              <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-4">
+                <div className="flex items-center gap-3"><span className="sf-mark sf-mark-small"><Activity size={14} /></span><div><div className="text-xs font-semibold">Intelligence overview</div><div className="mt-1 text-[10px] text-slate-500">Workspace / Market pulse</div></div></div>
+                <div className="flex items-center gap-2 text-[10px] text-slate-500"><span className="sf-live-dot" /> SYSTEM READY</div>
+              </div>
+              <div className="grid gap-0 lg:grid-cols-[1.5fr_1fr]">
+                <div className="border-b border-white/[0.07] p-5 lg:border-b-0 lg:border-r lg:p-7">
+                  <div className="flex items-center justify-between"><div><div className="text-[11px] text-slate-500">Market activity</div><div className="mt-1 text-xl font-semibold tracking-tight">Signal landscape</div></div><span className="sf-chip">Illustrative preview</span></div>
+                  <div className="sf-chart mt-8"><div className="sf-chart-grid" /><svg viewBox="0 0 700 210" preserveAspectRatio="none" className="relative h-[190px] w-full"><defs><linearGradient id="sfArea" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#61e4d1" stopOpacity=".22" /><stop offset="100%" stopColor="#61e4d1" stopOpacity="0" /></linearGradient></defs><path d="M0 160 C55 150 65 120 115 130 S180 155 225 110 S290 92 335 115 S395 75 445 85 S510 45 555 68 S635 24 700 35 L700 210 L0 210Z" fill="url(#sfArea)" /><path d="M0 160 C55 150 65 120 115 130 S180 155 225 110 S290 92 335 115 S395 75 445 85 S510 45 555 68 S635 24 700 35" fill="none" stroke="#61e4d1" strokeWidth="2.5" vectorEffect="non-scaling-stroke" /></svg></div>
+                  <div className="mt-5 flex justify-between text-[10px] text-slate-600"><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span><span>SUN</span></div>
+                </div>
+                <div className="p-5 lg:p-7">
+                  <div className="text-[11px] text-slate-500">Intelligence stream</div><div className="mt-1 text-xl font-semibold tracking-tight">What matters now</div>
+                  <div className="mt-6 space-y-5">
+                    {[['PRICING MOVEMENT','Pricing page changed','Source-backed competitor update','cyan'],['HIRING SIGNAL','New role detected','Expansion indicator from public careers page','violet'],['PRODUCT LAUNCH','Release announcement','New capability identified on product page','blue']].map(([type,title,body,tone]) => <div key={title} className="flex gap-3"><span className={'sf-event-icon sf-'+tone}><Activity size={15} /></span><div className="min-w-0 flex-1"><div className="text-[9px] font-semibold tracking-[.16em] text-slate-500">{type}</div><div className="mt-1 text-[13px] font-medium text-slate-200">{title}</div><div className="mt-1 text-[11px] leading-5 text-slate-500">{body}</div></div><ArrowUpRight size={14} className="mt-1 text-slate-700" /></div>)}</div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] bg-white/[0.015] px-5 py-3 text-[10px] text-slate-600"><span>Product preview · Sample visualization, not live customer data</span><span className="flex items-center gap-2"><span className="sf-live-dot" /> Ready for connected sources</span></div>
+            </div>
+          </motion.div>
+        </section>
 
+        <section id="platform" className="sf-section border-t border-white/[0.06] px-5 py-24 lg:py-28">
+          <div className="mx-auto max-w-[1160px]">
+            <div className="max-w-[620px]"><div className="sf-section-kicker">THE PLATFORM</div><h2 className="mt-5 text-4xl font-semibold leading-tight tracking-[-.055em] sm:text-5xl">From scattered signals to <span className="sf-gradient-text">clear decisions.</span></h2><p className="mt-5 text-[15px] leading-7 text-slate-400">A single operating layer for the market context your team needs to compete, position and win.</p></div>
+            <div className="mt-14 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{features.map((feature, index) => { const Icon = feature.icon; return <motion.article key={feature.number} initial={{ opacity: 0, y: 18 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: index * .07 }} className="sf-feature-card"><div className="flex items-center justify-between"><span className="sf-feature-icon"><Icon size={19} /></span><span className="text-[10px] font-mono text-slate-700">{feature.number}</span></div><h3 className="mt-8 text-[16px] font-semibold tracking-tight">{feature.title}</h3><p className="mt-3 text-[13px] leading-6 text-slate-500">{feature.body}</p></motion.article>; })}</div>
+          </div>
+        </section>
+
+        <section id="workflow" className="border-y border-white/[0.06] bg-[#0b0d12] px-5 py-24">
+          <div className="mx-auto max-w-[1160px]">
+            <div className="text-center"><div className="sf-section-kicker">HOW IT WORKS</div><h2 className="mt-5 text-4xl font-semibold tracking-[-.055em] sm:text-5xl">An intelligence loop, <span className="sf-gradient-text">not another dashboard.</span></h2></div>
+            <div className="mt-16 grid gap-8 md:grid-cols-3">{workflow.map((item, index) => { const Icon = item.icon; return <div key={item.title} className="relative text-center"><div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-cyan-300/20 bg-cyan-300/[0.06] text-cyan-200"><Icon size={22} /></div><div className="mt-6 text-[10px] font-mono tracking-[.2em] text-cyan-300/60">STEP 0{index + 1}</div><h3 className="mt-2 text-xl font-semibold">{item.title}</h3><p className="mx-auto mt-2 max-w-[260px] text-sm leading-6 text-slate-500">{item.body}</p>{index < 2 && <ArrowRight className="mx-auto mt-6 hidden text-slate-700 md:block" size={20} />}</div>; })}</div>
+          </div>
+        </section>
+
+        <section id="research" className="px-5 py-24 lg:py-28">
+          <div className="mx-auto grid max-w-[1160px] gap-12 lg:grid-cols-[.85fr_1.15fr] lg:items-start">
+            <div><div className="sf-section-kicker">LIVE RESEARCH</div><h2 className="mt-5 text-4xl font-semibold tracking-[-.055em] sm:text-5xl">Put a company on the <span className="sf-gradient-text">radar.</span></h2><p className="mt-5 max-w-[440px] text-[14px] leading-7 text-slate-400">Run a live public-page analysis. SignalForge retrieves the page, extracts its visible content and asks the AI research layer to summarize what it can substantiate.</p><div className="mt-8 space-y-3 text-[12px] text-slate-500"><div className="flex items-center gap-2"><CheckCircle2 size={15} className="text-cyan-300" /> Uses the supplied public URL</div><div className="flex items-center gap-2"><CheckCircle2 size={15} className="text-cyan-300" /> Reports source and retrieval status</div><div className="flex items-center gap-2"><CheckCircle2 size={15} className="text-cyan-300" /> No invented sample result on failure</div></div></div>
+            <div className="sf-research-card">
+              <div className="flex items-center justify-between"><div className="flex items-center gap-2 text-[13px] font-semibold"><span className="sf-mark sf-mark-small"><Search size={13} /></span> Company intelligence scan</div><span className="sf-chip">PUBLIC WEB</span></div>
+              <form onSubmit={runResearch} className="mt-7">
+                <label htmlFor="research-url" className="mb-2 block text-[11px] font-medium uppercase tracking-[.13em] text-slate-500">Company website</label>
+                <div className="flex flex-col gap-2 sm:flex-row"><input id="research-url" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://company.com" className="sf-input min-w-0 flex-1" /><button type="submit" disabled={busy || !url.trim()} className="sf-button shrink-0 disabled:cursor-not-allowed disabled:opacity-50">{busy ? <><LoaderCircle size={15} className="animate-spin" /> Researching</> : <>Run analysis <ArrowUpRight size={15} /></>}</button></div>
+              </form>
+              {error && <div role="alert" className="mt-5 rounded-xl border border-rose-400/20 bg-rose-400/[0.06] p-3 text-[12px] leading-5 text-rose-200">{error}</div>}
+              {busy && <div className="mt-6 rounded-xl border border-white/[0.07] bg-black/20 p-5"><div className="flex items-center gap-3 text-sm text-slate-200"><LoaderCircle size={17} className="animate-spin text-cyan-300" /> Fetching page and synthesizing evidence…</div><div className="sf-progress mt-4"><span /></div><p className="mt-3 text-[10px] text-slate-600">This can take several seconds depending on the target website.</p></div>}
+              {result && <div className="mt-6 space-y-5 border-t border-white/[0.08] pt-5">
+                <div><div className="text-[10px] font-semibold uppercase tracking-[.15em] text-cyan-300">Research complete · {result.source}</div><h3 className="mt-2 text-lg font-semibold">{result.company}</h3><a href={result.url} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-cyan-200">{result.url} <ArrowUpRight size={12} /></a></div>
+                <p className="text-[13px] leading-6 text-slate-300">{result.summary}</p>
+                <div className="grid gap-4 sm:grid-cols-2">{[['Signals',result.signals],['Strengths',result.strengths],['Risks / unknowns',result.risks],['Evidence',result.evidence]].map(([heading,items]) => <div key={heading as string} className="rounded-xl border border-white/[0.07] bg-black/20 p-4"><div className="text-[10px] font-semibold uppercase tracking-[.13em] text-slate-500">{heading as string}</div><ul className="mt-3 space-y-2">{(items as string[]).map((item,i) => <li key={i} className="flex gap-2 text-[11px] leading-5 text-slate-300"><span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-cyan-300" />{item}</li>)}</ul></div>)}</div>
+                <div className="text-[10px] text-slate-600">Retrieved {new Date(result.analyzedAt).toLocaleString()} · Findings are limited to retrieved page content.</div>
+              </div>}
+              {!result && !busy && <div className="mt-6 border-t border-white/[0.07] pt-5 text-[11px] leading-5 text-slate-600">Your report will appear here with the retrieval source and evidence notes. Some websites block automated requests; a failed retrieval is shown clearly rather than replaced with fabricated data.</div>}
+            </div>
+          </div>
+        </section>
+
+        <section className="px-5 pb-24"><div className="sf-cta mx-auto max-w-[1160px] rounded-[28px] px-7 py-14 text-center sm:px-12"><div className="sf-section-kicker">YOUR MARKET, IN FOCUS</div><h2 className="mx-auto mt-5 max-w-[720px] text-4xl font-semibold tracking-[-.06em] sm:text-5xl">Make your next move with <span className="sf-gradient-text">better intelligence.</span></h2><p className="mx-auto mt-5 max-w-[520px] text-sm leading-7 text-slate-400">Open the SignalForge workspace to explore competitor profiles, buying signals and AI-generated battle cards.</p><button onClick={onEnterConsole} className="sf-button sf-button-large mx-auto mt-8">Enter SignalForge <ArrowRight size={16} /></button></div></section>
+      </main>
+
+      <footer className="border-t border-white/[0.07] px-5 py-8"><div className="mx-auto flex max-w-[1160px] flex-col items-center justify-between gap-4 text-[11px] text-slate-600 sm:flex-row"><div className="flex items-center gap-2"><span className="sf-mark sf-mark-tiny"><Activity size={11} /></span><span className="font-semibold tracking-tight text-slate-400">signalforge.</span><span>© {new Date().getFullYear()}</span></div><div className="flex items-center gap-5"><a className="hover:text-slate-300" href="https://github.com/vedsai12/SignalForgeAI" target="_blank" rel="noreferrer">GitHub repository</a><span>Built for teams that move early.</span></div></div></footer>
     </div>
   );
 };
