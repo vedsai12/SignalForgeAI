@@ -6,20 +6,21 @@ SignalForge AI is a GTM market-intelligence workspace for competitor context, bu
 
 - React 19, Vite 6 and TypeScript
 - Express API deployed through a Vercel Node.js Function
-- Premium dark workspace shell with responsive navigation, animated transitions, command search and interactive data views
-- Recharts visualizations derived from the currently loaded workspace records
-- Public-page retrieval with URL validation, public DNS checks, redirect checks, timeout and content-size limits
+- Premium dark workspace shell with responsive navigation, animated transitions, keyboard command menu and interactive internal views
+- Recharts visualizations derived from the data currently loaded in the workspace
+- Public-page retrieval with URL validation, DNS checks, redirect validation, timeouts and response-size limits
 - Gemini synthesis with source evidence, strengths, risks and signals
 
 ## Data integrity
 
-The competitor, buying-signal, battlecard, alert and activity endpoints currently return seeded preview records. They are sample content and are not verified current market intelligence.
+The competitor, buying-signal, battlecard, alert and activity endpoints currently return seeded preview records. These are sample records and are not verified current market intelligence.
 
-The on-demand research flow is the live feature:
+The live capability in this preview is on-demand public-page research:
+
 1. A user supplies a public HTTP(S) URL.
 2. The server validates the URL, checks DNS resolution, validates redirects and limits request time and response size.
 3. Readable page text is extracted.
-4. Gemini returns structured analysis limited to the retrieved page content, with evidence items.
+4. Gemini returns structured analysis limited to the supplied page content, including evidence items.
 
 Research reports are held in the current browser session. They are not persisted to a database or shared between users.
 
@@ -49,10 +50,10 @@ Keep credentials server-side. Never expose secrets through VITE_* variables or c
 
 ## Production work still required
 
-This branch is a polished preview, not yet a complete multi-tenant production SaaS. Before customer onboarding, complete:
-- PostgreSQL storage, schema migrations and durable research-report persistence
+This branch is a polished preview, not a complete multi-tenant production SaaS. Before customer onboarding, complete:
+- PostgreSQL storage, migrations and durable research-report persistence
 - Authentication, organization isolation and role-based authorization
-- A real Bright Data provider integration with credentials and job execution
+- A real Bright Data integration with credentials and job execution
 - Durable scheduled jobs, queue workers and genuine event delivery
 - Shared-store rate limiting, audit logs, observability and monitoring
 - Automated API, browser, accessibility and responsive-layout tests
