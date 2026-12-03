@@ -114,12 +114,30 @@ export const SignalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ url })
       });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error || 'The research request could not be completed.');
+      const responseText = await response.text();
+      let payload: any = {};
+      try { payload = responseText ? JSON.parse(responseText) : {}; }
+      catch { payload = { error: responseText || `Research request failed (HTTP ${response.status}).` }; }
+      const describe = (value: any, depth = 0): string => {
+        if (typeof value === 'string' && value.trim()) return value.trim();
+        if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+        if (value && typeof value === 'object' && depth < 4) {
+          for (const key of ['message', 'error_description', 'detail', 'details', 'reason', 'statusText', 'error']) {
+            const nested = describe(value[key], depth + 1);
+            if (nested) return nested;
+          }
+          const code = value.code ?? value.status ?? value.statusCode;
+          if (code !== undefined) return `Provider error (code ${code}).`;
+          try { return JSON.stringify(value); } catch { /* fall through */ }
+        }
+        return '';
+      };
+      if (!response.ok) throw new Error(describe(payload?.error ?? payload?.message ?? payload) || `Research request failed (HTTP ${response.status}).`);
+      if (payload?.success === false) throw new Error(describe(payload?.error ?? payload?.message) || 'The research provider did not return a successful result.');
       setLatestResearch(payload as ResearchReport);
       return { success: true, report: payload as ResearchReport };
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Research could not be completed.';
+      const message = error instanceof Error ? error.message : (typeof error === 'string' ? error : 'Research could not be completed. Check the Vercel function logs for details.');
       setErrorMessage(message);
       return { success: false, warning: message };
     } finally {

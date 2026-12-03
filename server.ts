@@ -467,9 +467,27 @@ export async function createApp() {
       const list=(v:unknown)=>Array.isArray(v)?v.filter((x):x is string=>typeof x==='string').slice(0,5):[];
       res.json({success:true,company:typeof data.company==='string'?data.company.slice(0,160):(extracted.title||parsed.hostname),url:page.url,title:extracted.title,description:extracted.description,summary:typeof data.summary==='string'?data.summary.slice(0,1600):'No summary returned.',signals:list(data.signals),strengths:list(data.strengths),risks:list(data.risks),evidence:list(data.evidence),analyzedAt:new Date().toISOString(),source:'Retrieved public webpage + Gemini'});
     } catch(error:any) {
-      console.error('Live research failed:',error);
-      const message=error?.name==='TimeoutError'||error?.name==='AbortError'?'The website took too long to respond. Please try again.':(error?.message||'Unable to complete live research.');
-      res.status(502).json({error:message});
+      const normalize = (value:any, depth=0): string | null => {
+        if (typeof value === 'string' && value.trim()) return value.trim();
+        if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+        if (!value || typeof value !== 'object' || depth > 4) return null;
+        for (const key of ['message','error_description','detail','details','reason','statusText','error']) {
+          const result = normalize(value[key], depth + 1);
+          if (result) return result;
+        }
+        const code = value.code ?? value.status ?? value.statusCode;
+        const status = value.statusText;
+        if (code !== undefined || status) return [code && `Code ${code}`, status].filter(Boolean).join(': ');
+        return null;
+      };
+      const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+      const message = timedOut
+        ? 'The website took too long to respond. Please try again.'
+        : normalize(error) || 'The research provider returned an unreadable error. Open the Vercel function logs for this request.';
+      const code = typeof error?.code === 'string' || typeof error?.code === 'number' ? String(error.code) : undefined;
+      const status = Number(error?.status || error?.statusCode || error?.response?.status) || undefined;
+      console.error('Live research failed:', { name: error?.name, message, code, status });
+      res.status(timedOut ? 504 : 502).json({ error: message, code, provider: 'public-page research / Gemini' });
     }
   });
 
