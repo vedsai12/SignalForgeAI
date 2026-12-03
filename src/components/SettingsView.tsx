@@ -15,9 +15,9 @@ export const SettingsView: React.FC = () => {
   };
 
   const docs = [
-    { title: 'Variable Configuration', note: 'To deploy server-side intelligence, configure your GEMINI_API_KEY secret. Our Express server handles all extraction calls.' },
-    { title: 'Standard Proxy Isolation', note: 'All Scraping Browser and Web Scraper queries are handled via regional pools to prevent target blockage.' },
-    { title: 'Continuous Crawling Cycles', note: 'A background scheduler checks competitor pricing files every 15 minutes, pushing alerts if deviations occur.' }
+    { title: 'Variable Configuration', note: 'Configure GEMINI_API_KEY on the server to enable the live research endpoint. Never expose this key in browser code.' },
+    { title: 'Standard Proxy Isolation', note: 'Bright Data is not connected in this build. Add the official provider integration and credentials before enabling live scraping.' },
+    { title: 'Continuous Crawling Cycles', note: 'Scheduled competitor monitoring is not implemented yet. The current live research endpoint analyzes a public URL on demand.' }
   ];
 
   return (
@@ -81,8 +81,8 @@ export const SettingsView: React.FC = () => {
           <div className="flex items-center gap-2 border-b border-zinc-900 pb-3">
             <Network className="w-5 h-5 text-cyan-400" />
             <div>
-              <h3 className="text-sm font-bold text-white">Bright Data Proxy Gateways</h3>
-              <p className="text-[11px] text-zinc-550 font-mono">Control scraping spiders and geofencing credentials.</p>
+              <h3 className="text-sm font-bold text-white">Bright Data integration (not connected)</h3>
+              <p className="text-[11px] text-zinc-550 font-mono">Connection controls are a UI preview; provider credentials and live Bright Data jobs are not configured yet.</p>
             </div>
           </div>
 
