@@ -602,17 +602,19 @@ async function fetchBrightDataRecords(targetUrls: string[], apiKey: string, data
       'Content-Type': 'application/json',
       Accept: 'application/json'
     },
-    body: JSON.stringify({
-      input: targetUrls.map(url => ({ url })),
-      limit_per_input: null
-    }),
+    // Fetch API's dedicated Collect by URL dataset uses an array of URL objects.
+    body: JSON.stringify(targetUrls.map(url => ({ url }))),
     signal: AbortSignal.timeout(50000)
   });
 
   const raw = await response.text();
+  const contentType = response.headers.get('content-type') || 'unknown content type';
   let payload: any;
   try { payload = raw ? JSON.parse(raw) : null; }
-  catch { throw new Error('Bright Data Fetch API returned a non-JSON response. Check the dataset and API key.'); }
+  catch {
+    const safeBody = raw.replaceAll(apiKey, '[redacted]').replace(/\s+/g, ' ').slice(0, 240);
+    throw new Error(`Bright Data Fetch API returned non-JSON (HTTP ${response.status}, ${contentType}). Provider response: ${safeBody || '[empty body]'}`);
+  }
 
   if (response.status === 202) {
     const snapshotId = typeof payload?.snapshot_id === 'string' ? payload.snapshot_id : '';
@@ -973,8 +975,8 @@ export async function createApp() {
         { kind: 'About', url: new URL('/about', origin).toString() }
       ];
 
-      const records = await fetchBrightDataRecords(targets.map(target => target.url), config.apiKey, config.datasetId);
-      const retrieved = targets.map((target, index) => {
+      const records = await fetchBrightDataRecords([targets[0].url], config.apiKey, config.datasetId);
+      const retrieved = targets.slice(0, records.length).map((target, index) => {
         const record = records.find((candidate: any) => {
           const recordUrl = candidate?.url || candidate?.final_url || candidate?.input?.url;
           return typeof recordUrl === 'string' && recordUrl.replace(/\/$/, '') === target.url.replace(/\/$/, '');
@@ -1063,7 +1065,7 @@ export async function createApp() {
         changes,
         sources: sourcePages,
         pagesScanned: pages.length,
-        attemptedPages: targets.length,
+        attemptedPages: 1,
         analyzedAt: new Date().toISOString(),
         model: generated.model,
         provider: 'Bright Data Fetch API + Google Gemini',

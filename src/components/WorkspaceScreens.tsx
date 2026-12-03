@@ -159,12 +159,12 @@ const CompetitorIntelligencePanel: React.FC = () => {
   };
 
   return <>
-    <Panel title="Multi-page competitor intelligence" description="Use Bright Data Fetch API to retrieve the homepage, pricing, features and about pages, then synthesize source-backed intelligence with Gemini." action={<Badge tone={configured ? "green" : "amber"}>{configured ? "Connected" : "Setup required"}</Badge>}>
+    <Panel title="Multi-page competitor intelligence" description="Validate Bright Data Fetch API on one public company homepage, then expand to pricing, features and about pages." action={<Badge tone={configured ? "green" : "amber"}>{configured ? "Connected" : "Setup required"}</Badge>}>
       <form onSubmit={submit} className="grid gap-3 md:grid-cols-2">
         <div><label className="field-label" htmlFor="deep-scan-company">Company</label><input id="deep-scan-company" className="workspace-input" value={company} onChange={event => setCompany(event.target.value)} placeholder="e.g. Linear" required /></div>
         <div><label className="field-label" htmlFor="deep-scan-url">Company website</label><input id="deep-scan-url" className="workspace-input" value={website} onChange={event => setWebsite(event.target.value)} placeholder="https://linear.app" required /></div>
         <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3">
-          <p className="small-warning">A scan submits up to 4 page URLs in one Fetch API dataset request; successful records may consume credits. Provider usage may be billable under your Bright Data plan.</p>
+          <p className="small-warning">This connection test fetches only the company homepage (1 record). Once verified, we’ll enable pricing, features and about-page scans. Provider usage is subject to your Bright Data plan.</p>
           <button className="primary-button" type="submit" disabled={!configured || scanning || !company.trim() || !website.trim()}>{scanning ? <><RefreshCw size={14} className="spin" /> Scanning pages</> : <><ScanSearch size={15} /> Run intelligence scan</>}</button>
         </div>
       </form>
