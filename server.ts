@@ -415,9 +415,9 @@ async function retrievePublicPage(input: string): Promise<{url:string;html:strin
   throw new Error('Unable to retrieve the target website.');
 }
 function extractPageText(html:string) {
-  const title=(html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1]||'').replace(/<[^>]+>/g,' ').replace(/&amp;/g,'&').trim().slice(0,240);
+  const title=(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||'').replace(/<[^>]+>/g,' ').replace(/&amp;/g,'&').trim().slice(0,240);
   const description=(html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i)?.[1]||html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i)?.[1]||'').slice(0,500);
-  const text=html.replace(/<(script|style|noscript|svg)[^>]*>[\\s\\S]*?<\\/\\1>/gi,' ').replace(/<(br|p|div|li|h[1-6]|section|article)[^>]*>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/\\s+/g,' ').trim();
+  const text=html.replace(/<(script|style|noscript|svg)[^>]*>[\s\S]*?<\/\1>/gi,' ').replace(/<(br|p|div|li|h[1-6]|section|article)[^>]*>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/\s+/g,' ').trim();
   return {title,description,text:text.slice(0,18000)};
 }
 
@@ -452,7 +452,7 @@ async function startServer() {
     const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
     if (!rawUrl || rawUrl.length > 2048) return res.status(400).json({error:'Enter a valid public company URL (maximum 2,048 characters).'});
     let parsed: URL;
-    try { parsed = new URL(/^https?:\\/\\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`); }
+    try { parsed = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`); }
     catch { return res.status(400).json({error:'That URL is not valid. Try https://company.com.'}); }
     try {
       const page=await retrievePublicPage(parsed.toString());
@@ -460,7 +460,7 @@ async function startServer() {
       if (extracted.text.length<120) return res.status(422).json({error:'The page did not contain enough readable text. Try a public About, Product or Pricing page.'});
       if (!process.env.GEMINI_API_KEY) return res.status(503).json({error:'The page was retrieved, but AI analysis is not configured. Add GEMINI_API_KEY to the server environment.'});
       const ai=getGeminiClient();
-      const prompt=`Analyze this retrieved public company webpage using ONLY the supplied content. Do not invent company facts, funding, hiring trends, prices, customer names or market metrics. If unsupported, say so in risks/unknowns. Return valid JSON with keys company (string), summary (string), signals (string array), strengths (string array), risks (string array), evidence (string array). Evidence must identify specific statements in the page. URL: ${page.url}\\nTitle: ${extracted.title}\\nDescription: ${extracted.description}\\nPage content: ${extracted.text}`;
+      const prompt=`Analyze this retrieved public company webpage using ONLY the supplied content. Do not invent company facts, funding, hiring trends, prices, customer names or market metrics. If unsupported, say so in risks/unknowns. Return valid JSON with keys company (string), summary (string), signals (string array), strengths (string array), risks (string array), evidence (string array). Evidence must identify specific statements in the page. URL: ${page.url}\nTitle: ${extracted.title}\nDescription: ${extracted.description}\nPage content: ${extracted.text}`;
       const completion=await ai.models.generateContent({model:'gemini-3.5-flash',contents:prompt,config:{responseMimeType:'application/json'}});
       const data=JSON.parse((completion.text||'').trim());
       const list=(v:unknown)=>Array.isArray(v)?v.filter((x):x is string=>typeof x==='string').slice(0,5):[];
