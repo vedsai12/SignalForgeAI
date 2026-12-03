@@ -10,6 +10,8 @@ SignalForge AI is a GTM market-intelligence workspace for competitor context, bu
 - Recharts visualizations derived from the data currently loaded in the workspace
 - Public-page retrieval with URL validation, DNS checks, redirect validation, timeouts and response-size limits
 - Gemini synthesis with source evidence, strengths, risks and signals
+- Optional Bright Data Web Unlocker integration for four-page competitor scans (homepage, pricing, features and about)
+- Persisted competitor snapshots with exact-text pricing and feature comparisons across scans
 
 ## Data integrity
 
@@ -23,6 +25,12 @@ The live capability in this preview is on-demand public-page research:
 4. Gemini returns structured analysis limited to the supplied page content, including evidence items.
 
 With Neon Postgres connected through Vercel Marketplace, successful research reports are persisted in `sf_research_reports`, and company profiles are upserted into `sf_competitors`. The Competitors page supports saved-record create, update and delete; Research Activity supports history and report deletion. Without `DATABASE_URL`, research remains available but is explicitly session-only. The current workspace has no sign-in or tenant isolation, so do not expose the Preview to untrusted users.
+
+## Bright Data competitor scans
+
+The multi-page scan requires both `BRIGHT_DATA_API_KEY` and `BRIGHT_DATA_UNLOCKER_ZONE` in the server environment, plus `GEMINI_API_KEY` and `DATABASE_URL`. The server calls Bright Data's Web Unlocker `POST https://api.brightdata.com/request` endpoint with `{ zone, url, format: "raw" }`. It attempts the homepage, `/pricing`, `/features` and `/about` paths; unavailable pages are skipped, and the scan fails if no page can be retrieved. Each scan stores its extracted summary and source-page references in `sf_competitor_snapshots` and compares exact normalized pricing/feature strings with the prior scan. The UI labels these as observed differences, not verified business changes. Scans are user-initiated; there are no scheduled crawls.
+
+Create a Web Unlocker zone and API key in your Bright Data account. Review your plan and usage before running scans: a run can make up to four successful page requests.
 
 ## Local development
 
@@ -38,6 +46,8 @@ npm run dev
 ```env
 GEMINI_API_KEY=your_gemini_api_key
 DATABASE_URL=your_neon_pooled_postgres_url
+BRIGHT_DATA_API_KEY=your_bright_data_api_key
+BRIGHT_DATA_UNLOCKER_ZONE=your_web_unlocker_zone_name
 ```
 
 `DATABASE_URL` is injected by the Neon Vercel Marketplace integration. Use the pooled connection string. The app initializes its two workspace tables idempotently on the first database-backed request; the matching SQL is also checked into `migrations/0001_workspace.sql`.
@@ -57,7 +67,8 @@ Keep credentials server-side. Never expose secrets through VITE_* variables or c
 This branch is a polished preview, not a complete multi-tenant production SaaS. Before customer onboarding, complete:
 - Authentication, organization isolation and role-based authorization (saved records are currently a shared, SSO-protected Preview workspace)
 - Authorization and ownership checks before allowing public/customer access to saved data
-- A real Bright Data integration with credentials and job execution
+- Authentication, organization-level authorization and tenant isolation before customer onboarding
+- Durable scheduled jobs, queue workers and genuine event delivery
 - Durable scheduled jobs, queue workers and genuine event delivery
 - Shared-store rate limiting, audit logs, observability and monitoring
 - Automated API, browser, accessibility and responsive-layout tests

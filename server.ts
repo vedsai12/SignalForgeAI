@@ -5,7 +5,7 @@ import { isIP } from 'node:net';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
 import { neon } from '@neondatabase/serverless';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Competitor, BuyingSignal, IntelligenceLog, BattleCard, RealtimeFeedEvent } from './src/types';
 
 // Declare initial internal state
@@ -528,6 +528,19 @@ async function getDatabase(): Promise<DatabaseQuery> {
       )`;
       await sql`CREATE INDEX IF NOT EXISTS sf_research_reports_analyzed_idx ON sf_research_reports(analyzed_at DESC)`;
       await sql`CREATE INDEX IF NOT EXISTS sf_research_reports_competitor_idx ON sf_research_reports(competitor_id)`;
+      await sql`CREATE TABLE IF NOT EXISTS sf_competitor_snapshots (
+        id text PRIMARY KEY,
+        competitor_id text NOT NULL REFERENCES sf_competitors(id) ON DELETE CASCADE,
+        company text NOT NULL,
+        website text NOT NULL,
+        summary text NOT NULL,
+        snapshot jsonb NOT NULL,
+        changes jsonb NOT NULL DEFAULT '{}'::jsonb,
+        source_pages jsonb NOT NULL DEFAULT '[]'::jsonb,
+        snapshot_hash text NOT NULL,
+        analyzed_at timestamptz NOT NULL DEFAULT now()
+      )`;
+      await sql`CREATE INDEX IF NOT EXISTS sf_competitor_snapshots_lookup_idx ON sf_competitor_snapshots(competitor_id, analyzed_at DESC)`;
     })().catch(error => {
       databaseSchemaPromise = null;
       throw error;
@@ -569,6 +582,89 @@ function toResearchReport(row: any) {
   };
 }
 
+
+function getBrightDataConfig() {
+  const apiKey = process.env.BRIGHT_DATA_API_KEY;
+  const zone = process.env.BRIGHT_DATA_UNLOCKER_ZONE || process.env.BRIGHT_DATA_ZONE;
+  return { apiKey, zone, configured: Boolean(apiKey && zone) };
+}
+
+async function fetchBrightDataPage(targetUrl: string, apiKey: string, zone: string): Promise<string> {
+  const response = await fetch('https://api.brightdata.com/request', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      Accept: '*/*'
+    },
+    body: JSON.stringify({ zone, url: targetUrl, format: 'raw' }),
+    signal: AbortSignal.timeout(45000)
+  });
+  const raw = await response.text();
+  let payload: any = null;
+  try { payload = raw ? JSON.parse(raw) : null; } catch { /* raw HTML response */ }
+  const providerStatus = Number(payload?.status_code || payload?.status || 0);
+  if (!response.ok || providerStatus >= 400) {
+    const detail = typeof payload?.error === 'string'
+      ? payload.error
+      : typeof payload?.message === 'string' ? payload.message : raw.slice(0, 260);
+    throw new Error(`Bright Data request failed (HTTP ${response.status || providerStatus}): ${detail || 'Provider could not retrieve this page.'}`);
+  }
+  const body = typeof payload?.body === 'string'
+    ? payload.body
+    : typeof payload?.data === 'string'
+      ? payload.data
+      : raw;
+  if (!body || body.length < 100) throw new Error('Bright Data returned an empty or unreadable page.');
+  return body.slice(0, 1200000);
+}
+
+function compareSnapshotValues(previous: any | null, current: any) {
+  if (!previous) {
+    return {
+      hasBaseline: false,
+      message: 'First scan saved. Run another scan later to compare observed pricing and feature changes.',
+      pricingAdded: [],
+      pricingRemoved: [],
+      featuresAdded: [],
+      featuresRemoved: []
+    };
+  }
+  const previousKinds = Array.isArray(previous.sourceKinds) ? [...previous.sourceKinds].sort() : [];
+  const currentKinds = Array.isArray(current.sourceKinds) ? [...current.sourceKinds].sort() : [];
+  if (previousKinds.length && currentKinds.length && previousKinds.join('|') !== currentKinds.join('|')) {
+    return {
+      hasBaseline: false,
+      message: 'The latest scans retrieved different page types, so pricing and feature differences were not compared. Run another scan when the same source pages are available.',
+      pricingAdded: [],
+      pricingRemoved: [],
+      featuresAdded: [],
+      featuresRemoved: []
+    };
+  }
+  const normalize = (values: unknown) => Array.isArray(values)
+    ? values.filter((value): value is string => typeof value === 'string').map(value => value.trim()).filter(Boolean)
+    : [];
+  const diff = (before: string[], after: string[]) => {
+    const beforeMap = new Map(before.map(value => [value.toLowerCase().replace(/\\s+/g, ' '), value]));
+    const afterMap = new Map(after.map(value => [value.toLowerCase().replace(/\\s+/g, ' '), value]));
+    return {
+      added: [...afterMap.entries()].filter(([key]) => !beforeMap.has(key)).map(([, value]) => value).slice(0, 12),
+      removed: [...beforeMap.entries()].filter(([key]) => !afterMap.has(key)).map(([, value]) => value).slice(0, 12)
+    };
+  };
+  const pricing = diff(normalize(previous.pricing), normalize(current.pricing));
+  const features = diff(normalize(previous.features), normalize(current.features));
+  return {
+    hasBaseline: true,
+    message: 'Observed differences between the latest two scans. Review the source pages before treating these as confirmed product changes.',
+    pricingAdded: pricing.added,
+    pricingRemoved: pricing.removed,
+    featuresAdded: features.added,
+    featuresRemoved: features.removed
+  };
+}
+
 function normalizeCompanyWebsite(input: unknown): string {
   if (typeof input !== 'string' || !input.trim() || input.length > 2048) {
     throw Object.assign(new Error('Enter a valid company website.'), { status: 400 });
@@ -583,6 +679,7 @@ function normalizeCompanyWebsite(input: unknown): string {
 }
 
 const liveResearchRateLimits = new Map<string, { count: number; resetAt: number }>();
+const brightDataRateLimits = new Map<string, { count: number; resetAt: number }>();
 
 export async function createApp() {
   const app = express();
@@ -699,7 +796,7 @@ export async function createApp() {
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       environment: process.env.VERCEL_ENV || (process.env.NODE_ENV === 'production' ? 'production' : 'development'),
-      dataSource: 'sample',
+      dataSource: 'sample portfolio + persisted live competitor scans',
       ai: { provider: 'Google Gemini', configured: Boolean(process.env.GEMINI_API_KEY), model: 'gemini-3.8-flash' },
       database: {
         configured: Boolean(databaseConnectionString()),
@@ -707,7 +804,7 @@ export async function createApp() {
       },
       authentication: { enabled: false },
       integrations: {
-        brightData: { connected: false },
+        brightData: { connected: getBrightDataConfig().configured, product: 'Web Unlocker API' },
         livePageResearch: { available: Boolean(process.env.GEMINI_API_KEY) }
       }
     });
@@ -738,9 +835,173 @@ export async function createApp() {
     res.json(alerts);
   });
 
-  // Bright Data is not configured in this preview.
+  // Bright Data is configured only when both the API key and Web Unlocker zone are present.
   app.get('/api/brightdata', (_req, res) => {
-    res.json({ provider: 'Bright Data', connected: false, configured: false, status: 'not_connected' });
+    const config = getBrightDataConfig();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      provider: 'Bright Data',
+      connected: config.configured,
+      configured: config.configured,
+      product: 'Web Unlocker API',
+      status: config.configured ? 'connected' : 'not_connected',
+      apiKeyConfigured: Boolean(config.apiKey),
+      zoneConfigured: Boolean(config.zone)
+    });
+  });
+
+  app.post('/api/brightdata/research', async (req, res) => {
+    const now = Date.now();
+    const forwarded = req.headers['x-forwarded-for'];
+    const clientAddress = String(Array.isArray(forwarded) ? forwarded[0] : forwarded || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+    const entry = brightDataRateLimits.get(clientAddress);
+    if (entry && entry.resetAt > now && entry.count >= 2) {
+      return res.status(429).json({ error: 'Deep scan limit reached. Please retry in a few minutes.' });
+    }
+    if (!entry || entry.resetAt <= now) brightDataRateLimits.set(clientAddress, { count: 1, resetAt: now + 10 * 60 * 1000 });
+    else brightDataRateLimits.set(clientAddress, { count: entry.count + 1, resetAt: entry.resetAt + 0 });
+    res.setHeader('Cache-Control', 'no-store');
+
+    const name = typeof req.body?.company === 'string' ? req.body.company.trim().slice(0, 160) : '';
+    if (!name) return res.status(400).json({ error: 'Company name is required.' });
+    let website: string;
+    try { website = normalizeCompanyWebsite(req.body?.url); }
+    catch (error: any) { return res.status(error?.status || 400).json({ error: error?.message || 'Enter a valid company website.' }); }
+
+    const config = getBrightDataConfig();
+    if (!config.configured || !config.apiKey || !config.zone) {
+      return res.status(503).json({
+        error: 'Bright Data is not configured. Add BRIGHT_DATA_API_KEY and BRIGHT_DATA_UNLOCKER_ZONE to the Vercel Preview environment.',
+        missing: [!config.apiKey ? 'BRIGHT_DATA_API_KEY' : null, !config.zone ? 'BRIGHT_DATA_UNLOCKER_ZONE' : null].filter(Boolean)
+      });
+    }
+    if (!process.env.GEMINI_API_KEY) return res.status(503).json({ error: 'Add GEMINI_API_KEY to Preview to synthesize the collected competitor pages.' });
+
+    try {
+      const origin = new URL(website);
+      await assertPublicTarget(origin);
+      const targets = [
+        { kind: 'Homepage', url: new URL('/', origin).toString() },
+        { kind: 'Pricing', url: new URL('/pricing', origin).toString() },
+        { kind: 'Features', url: new URL('/features', origin).toString() },
+        { kind: 'About', url: new URL('/about', origin).toString() }
+      ];
+      const retrieved = await Promise.all(targets.map(async target => {
+        try {
+          const html = await fetchBrightDataPage(target.url, config.apiKey!, config.zone!);
+          const extracted = extractPageText(html);
+          if (extracted.text.length < 100) throw new Error('Page contained too little readable text.');
+          return { ...target, title: extracted.title, description: extracted.description, text: extracted.text.slice(0, 9500), ok: true as const };
+        } catch (error: any) {
+          console.warn('Bright Data page retrieval skipped:', { url: target.url, message: error?.message });
+          return { ...target, title: '', description: '', text: '', ok: false as const, error: error?.message || 'Page unavailable.' };
+        }
+      }));
+      const pages = retrieved.filter(page => page.ok);
+      if (!pages.length) return res.status(502).json({
+        error: 'Bright Data could not retrieve any of the four public pages. Check the API key, Web Unlocker zone and company domain.',
+        failedPages: retrieved.map(page => ({ url: page.url, error: page.ok ? undefined : page.error }))
+      });
+
+      const ai = getGeminiClient();
+      const pageContext = pages.map(page => `SOURCE: ${page.kind}\nURL: ${page.url}\nTITLE: ${page.title}\nDESCRIPTION: ${page.description}\nCONTENT: ${page.text}`).join('\n\n---\n\n').slice(0, 30000);
+      const prompt = `You are analyzing public competitor website pages retrieved with Bright Data Web Unlocker. Use ONLY the supplied page content. Do not invent prices, plan names, feature launches, dates, customer metrics or financial facts. Treat missing details as unknown. Return JSON with keys: summary (string), positioning (string), pricing (string array of exact plan/price statements or empty), features (string array of named capabilities or empty), signals (string array of observable commercial/product signals), evidence (string array of short direct facts grounded in supplied pages). Do not claim that an item is new or changed; change detection is handled by comparison to the previous saved scan. Company: ${name}\nWebsite: ${website}\n\n${pageContext}`;
+      const generated = await generateResearchWithFallback(ai, prompt);
+      const parsed = JSON.parse((generated.completion.text || '').trim());
+      const list = (value: unknown) => Array.isArray(value)
+        ? value.filter((item): item is string => typeof item === 'string').map(item => item.trim()).filter(Boolean).slice(0, 12)
+        : [];
+      const snapshot = {
+        sourceKinds: pages.map(page => page.kind).sort(),
+        positioning: typeof parsed.positioning === 'string' ? parsed.positioning.slice(0, 1200) : '',
+        pricing: list(parsed.pricing),
+        features: list(parsed.features),
+        signals: list(parsed.signals),
+        evidence: list(parsed.evidence)
+      };
+      const db = await getDatabase();
+      const competitorRows = (await db`
+        INSERT INTO sf_competitors (id, name, website, industry, profile)
+        VALUES (${randomUUID()}, ${name}, ${website}, '', ${JSON.stringify({ positioning: snapshot.positioning })}::jsonb)
+        ON CONFLICT (website) DO UPDATE SET
+          name = EXCLUDED.name,
+          profile = sf_competitors.profile || EXCLUDED.profile,
+          updated_at = now()
+        RETURNING id
+      `) as any[];
+      const competitorId = competitorRows[0]?.id;
+      if (!competitorId) throw new Error('Could not create or load the saved competitor record.');
+      const previousRows = (await db`
+        SELECT snapshot FROM sf_competitor_snapshots
+        WHERE competitor_id = ${competitorId}
+        ORDER BY analyzed_at DESC
+        LIMIT 1
+      `) as any[];
+      const previousSnapshot = previousRows[0]?.snapshot || null;
+      const changes = compareSnapshotValues(previousSnapshot, snapshot);
+      const snapshotHash = createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+      const snapshotId = randomUUID();
+      const sourcePages = pages.map(page => ({ kind: page.kind, url: page.url, title: page.title }));
+      await db`
+        INSERT INTO sf_competitor_snapshots
+          (id, competitor_id, company, website, summary, snapshot, changes, source_pages, snapshot_hash, analyzed_at)
+        VALUES (
+          ${snapshotId}, ${competitorId}, ${name}, ${website},
+          ${typeof parsed.summary === 'string' ? parsed.summary.slice(0, 1800) : 'Multi-page competitor scan completed.'},
+          ${JSON.stringify(snapshot)}::jsonb, ${JSON.stringify(changes)}::jsonb,
+          ${JSON.stringify(sourcePages)}::jsonb, ${snapshotHash}, now()
+        )
+      `;
+      const report = {
+        success: true,
+        id: snapshotId,
+        snapshotId,
+        competitorId,
+        company: name,
+        website,
+        summary: typeof parsed.summary === 'string' ? parsed.summary.slice(0, 1800) : 'Multi-page competitor scan completed.',
+        ...snapshot,
+        changes,
+        sources: sourcePages,
+        pagesScanned: pages.length,
+        attemptedPages: targets.length,
+        analyzedAt: new Date().toISOString(),
+        model: generated.model,
+        provider: 'Bright Data Web Unlocker + Google Gemini',
+        persisted: true
+      };
+      res.status(201).json(report);
+    } catch (error: any) {
+      const message = typeof error?.message === 'string' ? error.message : 'Competitor intelligence scan failed.';
+      console.error('Bright Data competitor scan failed:', { message, code: error?.code, status: error?.status });
+      res.status(error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 504 : error?.status || 502).json({ error: message });
+    }
+  });
+
+  app.get('/api/competitor-scans', async (_req, res) => {
+    try {
+      const db = await getDatabase();
+      const rows = (await db`
+        SELECT id, competitor_id, company, website, summary, snapshot, changes, source_pages, analyzed_at
+        FROM sf_competitor_snapshots
+        ORDER BY analyzed_at DESC
+        LIMIT 100
+      `) as any[];
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(rows.map(row => ({
+        id: row.id,
+        competitorId: row.competitor_id,
+        company: row.company,
+        website: row.website,
+        summary: row.summary,
+        ...(row.snapshot || {}),
+        changes: row.changes || {},
+        sources: Array.isArray(row.source_pages) ? row.source_pages : [],
+        analyzedAt: row.analyzed_at ? new Date(row.analyzed_at).toISOString() : ''
+      })));
+    } catch (error: any) {
+      res.status(error?.status || 500).json({ error: error?.message || 'Unable to load competitor scans.' });
+    }
   });
 
   // Metrics are aggregated from seeded preview records; no crawler history is fabricated.

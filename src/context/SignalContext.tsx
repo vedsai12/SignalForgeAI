@@ -30,13 +30,43 @@ export interface SavedCompetitor {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface CompetitorScan {
+  id?: string;
+  snapshotId?: string;
+  competitorId: string;
+  company: string;
+  website: string;
+  summary: string;
+  positioning: string;
+  pricing: string[];
+  features: string[];
+  signals: string[];
+  evidence: string[];
+  changes: {
+    hasBaseline: boolean;
+    message: string;
+    pricingAdded: string[];
+    pricingRemoved: string[];
+    featuresAdded: string[];
+    featuresRemoved: string[];
+  };
+  sources: { kind: string; url: string; title: string }[];
+  pagesScanned: number;
+  attemptedPages?: number;
+  analyzedAt: string;
+  model: string;
+  provider?: string;
+  persisted: boolean;
+}
+
 export interface WorkspaceStatus {
   environment: string;
   dataSource: string;
   ai: { provider: string; configured: boolean; model: string };
   database: { configured: boolean; mode: string };
   authentication: { enabled: boolean };
-  integrations: { brightData: { connected: boolean }; livePageResearch: { available: boolean } };
+  integrations: { brightData: { connected: boolean; product?: string; apiKeyConfigured?: boolean; zoneConfigured?: boolean }; livePageResearch: { available: boolean } };
 }
 interface SignalContextProps {
   competitors: Competitor[];
@@ -46,6 +76,9 @@ interface SignalContextProps {
   alerts: RealtimeFeedEvent[];
   savedCompetitors: SavedCompetitor[];
   researchHistory: ResearchReport[];
+  competitorScans: CompetitorScan[];
+  latestCompetitorScan: CompetitorScan | null;
+  scanning: boolean;
   status: WorkspaceStatus | null;
   analyticsStats: any;
   loading: boolean;
@@ -58,6 +91,7 @@ interface SignalContextProps {
   refreshData: () => Promise<void>;
   refreshPersistentData: () => Promise<void>;
   runAiResearch: (competitor: string, website?: string) => Promise<{ success: boolean; warning?: string; report?: ResearchReport }>;
+  runCompetitorScan: (input: { company: string; url: string }) => Promise<{ success: boolean; warning?: string; report?: CompetitorScan }>;
   saveCompetitor: (input: { name: string; website: string; industry?: string; notes?: string }) => Promise<SavedCompetitor>;
   updateSavedCompetitor: (id: string, input: { name?: string; website?: string; industry?: string; notes?: string }) => Promise<SavedCompetitor>;
   deleteSavedCompetitor: (id: string) => Promise<void>;
@@ -89,6 +123,9 @@ export const SignalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [alerts, setAlerts] = useState<RealtimeFeedEvent[]>([]);
   const [savedCompetitors, setSavedCompetitors] = useState<SavedCompetitor[]>([]);
   const [researchHistory, setResearchHistory] = useState<ResearchReport[]>([]);
+  const [competitorScans, setCompetitorScans] = useState<CompetitorScan[]>([]);
+  const [latestCompetitorScan, setLatestCompetitorScan] = useState<CompetitorScan | null>(null);
+  const [scanning, setScanning] = useState(false);
   const [status, setStatus] = useState<WorkspaceStatus | null>(null);
   const [analyticsStats, setAnalyticsStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -104,14 +141,17 @@ export const SignalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!status?.database?.configured) {
       setSavedCompetitors([]);
       setResearchHistory([]);
+      setCompetitorScans([]);
       return;
     }
-    const [saved, reports] = await Promise.all([
+    const [saved, reports, scans] = await Promise.all([
       getJson<SavedCompetitor[]>('/api/saved-competitors'),
-      getJson<ResearchReport[]>('/api/research-reports')
+      getJson<ResearchReport[]>('/api/research-reports'),
+      getJson<CompetitorScan[]>('/api/competitor-scans')
     ]);
     setSavedCompetitors(saved);
     setResearchHistory(reports);
+    setCompetitorScans(scans);
   }, [status?.database?.configured]);
 
   const refreshData = useCallback(async () => {
@@ -140,18 +180,21 @@ export const SignalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setErrorMessage(null);
       if (results[0].database?.configured) {
         try {
-          const [saved, reports] = await Promise.all([
+          const [saved, reports, scans] = await Promise.all([
             getJson<SavedCompetitor[]>('/api/saved-competitors'),
-            getJson<ResearchReport[]>('/api/research-reports')
+            getJson<ResearchReport[]>('/api/research-reports'),
+            getJson<CompetitorScan[]>('/api/competitor-scans')
           ]);
           setSavedCompetitors(saved);
           setResearchHistory(reports);
+          setCompetitorScans(scans);
         } catch (databaseError) {
           setErrorMessage(databaseError instanceof Error ? databaseError.message : 'Database is configured but could not be reached.');
         }
       } else {
         setSavedCompetitors([]);
         setResearchHistory([]);
+        setCompetitorScans([]);
       }
     } catch (error) {
       setApiHealthy(false);
@@ -202,6 +245,31 @@ export const SignalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
+  const runCompetitorScan = async (input: { company: string; url: string }) => {
+    setScanning(true);
+    setErrorMessage(null);
+    try {
+      const report = await requestJson<CompetitorScan>('/api/brightdata/research', {
+        method: 'POST',
+        body: JSON.stringify(input)
+      });
+      setLatestCompetitorScan(report);
+      const [saved, scans] = await Promise.all([
+        getJson<SavedCompetitor[]>('/api/saved-competitors'),
+        getJson<CompetitorScan[]>('/api/competitor-scans')
+      ]);
+      setSavedCompetitors(saved);
+      setCompetitorScans(scans);
+      return { success: true, report };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Competitor scan failed. Check the Bright Data configuration and Vercel logs.';
+      setErrorMessage(message);
+      return { success: false, warning: message };
+    } finally {
+      setScanning(false);
+    }
+  };
+
   const saveCompetitor = async (input: { name: string; website: string; industry?: string; notes?: string }) => {
     const saved = await requestJson<SavedCompetitor>('/api/saved-competitors', { method: 'POST', body: JSON.stringify(input) });
     setSavedCompetitors(current => [saved, ...current.filter(item => item.id !== saved.id)]);
@@ -227,9 +295,9 @@ export const SignalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => { void refreshData(); }, [refreshData]);
 
   return <SignalContext.Provider value={{
-    competitors, buyingSignals, battleCards, intelligenceLogs, alerts, savedCompetitors, researchHistory,
+    competitors, buyingSignals, battleCards, intelligenceLogs, alerts, savedCompetitors, researchHistory, competitorScans, latestCompetitorScan, scanning,
     status, analyticsStats, loading, refreshing, apiHealthy, lastUpdatedAt, researching, errorMessage, latestResearch,
-    refreshData, refreshPersistentData, runAiResearch, saveCompetitor, updateSavedCompetitor, deleteSavedCompetitor, deleteResearchReport
+    refreshData, refreshPersistentData, runAiResearch, runCompetitorScan, saveCompetitor, updateSavedCompetitor, deleteSavedCompetitor, deleteResearchReport
   }}>{children}</SignalContext.Provider>;
 };
 

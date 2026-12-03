@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Activity, AlertCircle, ArrowRight, ArrowUpRight, BrainCircuit, Building2, Check, ChevronDown, ChevronUp, Clock3, Compass, Copy, Cpu, Database, FileSearch, KeyRound, Lightbulb, LockKeyhole, MessageSquare, Radar, RefreshCw, Search, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Target, Users, Zap, Radio, Code2, Terminal, Save, Trash2, Pencil, Bookmark } from 'lucide-react';
+import { Activity, AlertCircle, ArrowRight, ArrowUpRight, BrainCircuit, Building2, Check, ChevronDown, ChevronUp, Clock3, Compass, Copy, Cpu, Database, FileSearch, KeyRound, Lightbulb, LockKeyhole, MessageSquare, Radar, RefreshCw, Search, ShieldAlert, ShieldCheck, SlidersHorizontal, Sparkles, Target, Users, Zap, Radio, Code2, Terminal, Save, Trash2, Pencil, Bookmark, Globe2, ScanSearch } from 'lucide-react';
 import { useSignal } from '../context/SignalContext';
 import { BattleCard } from '../types';
 
@@ -135,6 +135,70 @@ const SavedResearchPanel: React.FC = () => {
   </Panel>;
 };
 
+
+const CompetitorIntelligencePanel: React.FC = () => {
+  const { status, savedCompetitors, competitorScans, latestCompetitorScan, scanning, runCompetitorScan } = useSignal();
+  const [company, setCompany] = useState('');
+  const [website, setWebsite] = useState('');
+  const [error, setError] = useState('');
+  const configured = Boolean(status?.integrations?.brightData?.connected) && Boolean(status?.ai?.configured);
+  const report = latestCompetitorScan || competitorScans[0] || null;
+
+  useEffect(() => {
+    if (!company && savedCompetitors.length) {
+      setCompany(savedCompetitors[0].name);
+      setWebsite(savedCompetitors[0].website);
+    }
+  }, [savedCompetitors, company]);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError('');
+    const result = await runCompetitorScan({ company, url: website });
+    if (!result.success) setError(result.warning || 'Competitor intelligence scan failed.');
+  };
+
+  return <>
+    <Panel title="Multi-page competitor intelligence" description="Use Bright Data Web Unlocker to retrieve the homepage, pricing, features and about pages, then synthesize source-backed intelligence with Gemini." action={<Badge tone={configured ? "green" : "amber"}>{configured ? "Connected" : "Setup required"}</Badge>}>
+      <form onSubmit={submit} className="grid gap-3 md:grid-cols-2">
+        <div><label className="field-label" htmlFor="deep-scan-company">Company</label><input id="deep-scan-company" className="workspace-input" value={company} onChange={event => setCompany(event.target.value)} placeholder="e.g. Linear" required /></div>
+        <div><label className="field-label" htmlFor="deep-scan-url">Company website</label><input id="deep-scan-url" className="workspace-input" value={website} onChange={event => setWebsite(event.target.value)} placeholder="https://linear.app" required /></div>
+        <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-3">
+          <p className="small-warning">A scan can make up to 4 successful Web Unlocker requests. Provider usage may be billable under your Bright Data plan.</p>
+          <button className="primary-button" type="submit" disabled={!configured || scanning || !company.trim() || !website.trim()}>{scanning ? <><RefreshCw size={14} className="spin" /> Scanning pages</> : <><ScanSearch size={15} /> Run intelligence scan</>}</button>
+        </div>
+      </form>
+      {!configured ? <div className="inline-warning mt-3">Add BRIGHT_DATA_API_KEY and BRIGHT_DATA_UNLOCKER_ZONE to the Vercel Preview environment, and keep GEMINI_API_KEY configured for analysis.</div> : null}
+      {error ? <div className="inline-error mt-3" role="alert">{error}</div> : null}
+    </Panel>
+
+    {report ? <Panel title="Latest competitor intelligence" description={report.company + " · " + report.pagesScanned + " source pages · " + new Date(report.analyzedAt).toLocaleString()}>
+      <div className="flex flex-wrap items-center gap-2"><Badge tone="green">Saved snapshot</Badge><Badge tone="blue">{report.model || "Gemini"}</Badge><span className="small-muted">{report.provider || "Bright Data + Gemini"}</span></div>
+      <p className="mt-3 text-sm leading-6 text-slate-200">{report.summary}</p>
+      {report.positioning ? <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/35 p-3"><div className="field-label">POSITIONING</div><p className="mt-1 text-sm leading-6 text-slate-300">{report.positioning}</p></div> : null}
+      <div className="dashboard-grid mt-4">
+        <div className="rounded-xl border border-slate-800 p-3"><div className="field-label">PRICING OBSERVED</div>{report.pricing.length ? <ul className="mt-2 space-y-2">{report.pricing.map((item,index)=><li key={index} className="text-sm text-slate-300">{item}</li>)}</ul> : <p className="mt-2 text-sm text-slate-500">No pricing statements found on the retrieved pages.</p>}</div>
+        <div className="rounded-xl border border-slate-800 p-3"><div className="field-label">FEATURES OBSERVED</div>{report.features.length ? <ul className="mt-2 space-y-2">{report.features.map((item,index)=><li key={index} className="text-sm text-slate-300">{item}</li>)}</ul> : <p className="mt-2 text-sm text-slate-500">No named capabilities were extracted.</p>}</div>
+      </div>
+      <div className="mt-4 rounded-xl border border-slate-800 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-sm text-white">Observed changes vs previous scan</strong><Badge tone={report.changes.hasBaseline ? "blue" : "amber"}>{report.changes.hasBaseline ? "Comparison available" : "Baseline created"}</Badge></div>
+        <p className="mt-2 text-xs leading-5 text-slate-400">{report.changes.message}</p>
+        {report.changes.hasBaseline ? <div className="mt-3 grid gap-3 md:grid-cols-2">
+          <div><div className="field-label">PRICING ADDED / REMOVED</div>{[...report.changes.pricingAdded.map(item=>"Added: "+item),...report.changes.pricingRemoved.map(item=>"No longer observed: "+item)].length ? [...report.changes.pricingAdded.map(item=>"Added: "+item),...report.changes.pricingRemoved.map(item=>"No longer observed: "+item)].map((item,index)=><p className="mt-1 text-xs text-slate-300" key={index}>{item}</p>) : <p className="mt-1 text-xs text-slate-500">No text-level differences observed.</p>}</div>
+          <div><div className="field-label">FEATURES ADDED / REMOVED</div>{[...report.changes.featuresAdded.map(item=>"Added: "+item),...report.changes.featuresRemoved.map(item=>"No longer observed: "+item)].length ? [...report.changes.featuresAdded.map(item=>"Added: "+item),...report.changes.featuresRemoved.map(item=>"No longer observed: "+item)].map((item,index)=><p className="mt-1 text-xs text-slate-300" key={index}>{item}</p>) : <p className="mt-1 text-xs text-slate-500">No text-level differences observed.</p>}</div>
+        </div> : null}
+      </div>
+      <div className="result-evidence mt-4"><strong>Evidence</strong>{report.evidence.map((item,index)=><div key={index}>“{item}”</div>)}</div>
+      <div className="mt-4"><div className="field-label mb-2">SOURCE PAGES</div><div className="flex flex-wrap gap-2">{report.sources.map((source,index)=><External key={index} href={source.url}>{source.kind}: {source.title || new URL(source.url).hostname}</External>)}</div></div>
+      <p className="small-muted mt-3">Changes are exact-text comparisons between saved scans, not proof of a business change. Verify linked source pages before acting.</p>
+    </Panel> : null}
+
+    {competitorScans.length > 1 ? <Panel title="Previous competitor scans" description="Historical scans stored in Neon Postgres.">
+      <div className="space-y-2">{competitorScans.slice(0,6).map(scan=><div key={scan.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 p-3"><div><strong className="text-sm text-white">{scan.company}</strong><p className="text-xs text-slate-500">{new Date(scan.analyzedAt).toLocaleString()} · {scan.pagesScanned} pages</p></div><Badge tone={scan.changes?.hasBaseline ? "blue" : "amber"}>{scan.changes?.hasBaseline ? "Compared" : "Baseline"}</Badge></div>)}</div>
+    </Panel> : null}
+  </>;
+};
+
 export const CompetitorsView: React.FC = () => {
   const { competitors, researching, runAiResearch, latestResearch, status, errorMessage } = useSignal();
   const [query, setQuery] = useState('');
@@ -156,6 +220,7 @@ export const CompetitorsView: React.FC = () => {
     <Header eyebrow="INTELLIGENCE HUB / 02" title="Competitor portfolio" description="Search the seeded competitor landscape and run source-backed analysis on public company pages." action={<Badge tone="amber">Sample portfolio</Badge>} />
     <SourceNote />
     <SavedCompetitorsPanel />
+    <CompetitorIntelligencePanel />
     <div className="competitor-layout">
       <div className="space-y-4">
         <Panel title="Portfolio" description={competitors.length + ' example company records'}>
@@ -281,7 +346,7 @@ export const SettingsView: React.FC = () => {
             <IntegrationRow title="Google Gemini" description="Used for structured analysis of retrieved public-page content." ready={aiReady} value={aiReady ? 'Configured' : 'API key required'} />
             <IntegrationRow title="Persistent database" description="Research reports and competitor records are stored in Neon Postgres when the project database is connected." ready={dbReady} value={dbReady ? 'Connected' : 'Not configured'} />
             <IntegrationRow title="Authentication and workspace isolation" description="This preview does not yet enforce user sign-in or organization-level permissions." ready={Boolean(status?.authentication?.enabled)} value={status?.authentication?.enabled ? 'Enabled' : 'Not implemented'} />
-            <IntegrationRow title="Bright Data" description="No provider credentials or live Bright Data jobs are configured." ready={brightDataReady} value={brightDataReady ? 'Connected' : 'Not connected'} />
+            <IntegrationRow title="Bright Data" description="Multi-page public competitor retrieval with the Web Unlocker API. Requires a server-side API key and zone." ready={brightDataReady} value={brightDataReady ? 'Configured' : 'Credentials required'} />
             <IntegrationRow title="Public-page research" description="On-demand public page retrieval with URL validation and AI synthesis." ready={Boolean(status?.integrations?.livePageResearch?.available)} value={status?.integrations?.livePageResearch?.available ? 'Available' : 'Needs Gemini key'} />
           </div>
         </Panel>
@@ -295,13 +360,22 @@ export const SettingsView: React.FC = () => {
           <a className="inline-link mt-4" href="https://vercel.com/marketplace/neon" target="_blank" rel="noreferrer">Install Neon Postgres <ArrowUpRight size={13} /></a>
           <ol className="setup-steps"><li><span>1</span>Install Neon from the Vercel Marketplace.</li><li><span>2</span>Connect signalforge-ai to the Preview environment only.</li><li><span>3</span>Confirm DATABASE_URL is available, then redeploy Preview.</li></ol>
         </Panel>
+
+        <Panel title="Bright Data Web Unlocker" description="Connect the Web Unlocker API to activate multi-page competitor scans in Preview.">
+          <div className="space-y-3">
+            <div className="secret-row"><div><KeyRound size={15} /><code>BRIGHT_DATA_API_KEY</code></div><button className="secondary-button" onClick={() => navigator.clipboard.writeText('BRIGHT_DATA_API_KEY').catch(() => {})}>Copy name</button></div>
+            <div className="secret-row"><div><Globe2 size={15} /><code>BRIGHT_DATA_UNLOCKER_ZONE</code></div><button className="secondary-button" onClick={() => navigator.clipboard.writeText('BRIGHT_DATA_UNLOCKER_ZONE').catch(() => {})}>Copy name</button></div>
+            <p className="text-xs leading-5 text-slate-400">Create or select a Web Unlocker zone in your Bright Data account. Add both values as Secret environment variables for the Vercel Preview environment only. Keep the API key server-side; never use a VITE_ prefix.</p>
+            <a className="inline-link" href="https://docs.brightdata.com/scraping-automation/web-unlocker/introduction" target="_blank" rel="noreferrer">Bright Data Web Unlocker setup guide <ArrowUpRight size={13} /></a>
+          </div>
+        </Panel>
         <Panel title="Environment variables" description="Add secrets in Vercel. Never expose provider keys in VITE_* variables or commit them to Git.">
           <div className="secret-row"><div><KeyRound size={15} /><code>GEMINI_API_KEY</code></div><button className="secondary-button" onClick={copyEnvName}>Copy name</button></div>
           <ol className="setup-steps"><li><span>1</span>Open the Vercel project settings.</li><li><span>2</span>Go to Environment Variables.</li><li><span>3</span>Add GEMINI_API_KEY for Preview, then redeploy.</li></ol>
           <a className="inline-link mt-4" href="https://vercel.com/dashboard" target="_blank" rel="noreferrer">Open Vercel dashboard <ArrowUpRight size={13} /></a>
         </Panel>
         <Panel title="Production readiness" description="Remaining platform work before onboarding paying customers.">
-          <div className="readiness-list"><div><Database size={15} /><span>PostgreSQL database + migrations</span><Badge tone={dbReady ? "green" : "amber"}>{dbReady ? "Connected" : "Pending"}</Badge></div><div><LockKeyhole size={15} /><span>Authentication + roles</span><Badge tone="amber">Pending</Badge></div><div><Radio size={15} /><span>Durable jobs + event delivery</span><Badge tone="amber">Pending</Badge></div><div><ShieldCheck size={15} /><span>Rate limits, audit logs + monitoring</span><Badge tone="amber">Pending</Badge></div><div><Code2 size={15} /><span>Automated integration and browser tests</span><Badge tone="amber">Pending</Badge></div></div>
+          <div className="readiness-list"><div><Database size={15} /><span>PostgreSQL database + migrations</span><Badge tone={dbReady ? "green" : "amber"}>{dbReady ? "Connected" : "Pending"}</Badge></div><div><Globe2 size={15} /><span>Bright Data Web Unlocker</span><Badge tone={brightDataReady ? "green" : "amber"}>{brightDataReady ? "Connected" : "Pending"}</Badge></div><div><LockKeyhole size={15} /><span>Authentication + roles</span><Badge tone="amber">Pending</Badge></div><div><Radio size={15} /><span>Durable jobs + event delivery</span><Badge tone="amber">Pending</Badge></div><div><ShieldCheck size={15} /><span>Rate limits, audit logs + monitoring</span><Badge tone="amber">Pending</Badge></div><div><Code2 size={15} /><span>Automated integration and browser tests</span><Badge tone="amber">Pending</Badge></div></div>
         </Panel>
       </div>
     </div>
