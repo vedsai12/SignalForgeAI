@@ -1,7 +1,11 @@
 import express from 'express';
 import path from 'path';
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
+import { neon } from '@neondatabase/serverless';
+import { createHash, randomUUID } from 'node:crypto';
 import { Competitor, BuyingSignal, IntelligenceLog, BattleCard, RealtimeFeedEvent } from './src/types';
 
 // Declare initial internal state
@@ -375,15 +379,38 @@ let alerts: RealtimeFeedEvent[] = [
 ];
 
 // Bright Data configurations
-let brightDataConfig = {
-  serpApiEnabled: true,
-  webScraperEnabled: true,
-  scrapingBrowserEnabled: true,
-  webUnlockerEnabled: false,
-  scrapedCountToday: 1485,
-  proxyIpCount: 14210,
-  averageResponseMs: 120
-};
+function isPrivateAddress(address: string): boolean {
+  if (isIP(address) === 4) { const p = address.split('.').map(Number); return p[0] === 10 || p[0] === 127 || p[0] === 0 || (p[0] === 169 && p[1] === 254) || (p[0] === 172 && p[1] >= 16 && p[1] <= 31) || (p[0] === 192 && p[1] === 168) || p[0] >= 224; }
+  if (isIP(address) === 6) { const a = address.toLowerCase(); return a === '::' || a === '::1' || a.startsWith('fc') || a.startsWith('fd') || a.startsWith('fe80:') || a.startsWith('::ffff:127.'); }
+  return true;
+}
+async function assertPublicTarget(target: URL): Promise<void> {
+  if (!['https:', 'http:'].includes(target.protocol) || target.username || target.password) throw new Error('Use a public HTTP or HTTPS URL without embedded credentials.');
+  const host = target.hostname.toLowerCase();
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) throw new Error('Private and local network targets are not allowed.');
+  const records = isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
+  if (!records.length || records.some(r => isPrivateAddress(r.address))) throw new Error('The target must resolve to a public internet address.');
+}
+async function retrievePublicPage(input: string): Promise<{url:string;html:string}> {
+  let target = new URL(input);
+  for (let i=0;i<=3;i++) {
+    await assertPublicTarget(target);
+    const response = await fetch(target, { redirect:'manual', signal:AbortSignal.timeout(12000), headers:{'User-Agent':'SignalForgeAI-Research/1.0','Accept':'text/html,application/xhtml+xml'} });
+    if ([301,302,303,307,308].includes(response.status)) { const loc=response.headers.get('location'); if (!loc || i===3) throw new Error('The website redirected too many times.'); target=new URL(loc,target); continue; }
+    if (!response.ok) throw new Error(`Website returned HTTP ${response.status}.`);
+    const type=response.headers.get('content-type')||'';
+    if (!type.includes('text/html') && !type.includes('application/xhtml+xml')) throw new Error('The supplied URL did not return an HTML page.');
+    if (Number(response.headers.get('content-length')||0)>1500000) throw new Error('The page is too large to analyze (limit 1.5 MB).');
+    return {url:target.toString(),html:(await response.text()).slice(0,1500000)};
+  }
+  throw new Error('Unable to retrieve the target website.');
+}
+function extractPageText(html:string) {
+  const title=(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||'').replace(/<[^>]+>/g,' ').replace(/&amp;/g,'&').trim().slice(0,240);
+  const description=(html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i)?.[1]||html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i)?.[1]||'').slice(0,500);
+  const text=html.replace(/<(script|style|noscript|svg)[^>]*>[\s\S]*?<\/\1>/gi,' ').replace(/<(br|p|div|li|h[1-6]|section|article)[^>]*>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/\s+/g,' ').trim();
+  return {title,description,text:text.slice(0,18000)};
+}
 
 // Lazy initialization of Gemini
 let aiClient: GoogleGenAI | null = null;
@@ -405,11 +432,428 @@ function getGeminiClient(): GoogleGenAI {
   return aiClient;
 }
 
-async function startServer() {
+async function generateResearchWithFallback(ai: GoogleGenAI, prompt: string) {
+  const models = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+  let lastError: any;
+
+  for (const model of models) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const completion = await ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: { responseMimeType: 'application/json' }
+        });
+        return { completion, model };
+      } catch (error: any) {
+        lastError = error;
+        const status = Number(error?.status ?? error?.statusCode ?? error?.code ?? error?.response?.status ?? error?.error?.code);
+        const detail = String(error?.message ?? error?.error?.message ?? error ?? '').toLowerCase();
+        const temporarilyUnavailable =
+          status === 503 ||
+          status === 502 ||
+          status === 504 ||
+          detail.includes('unavailable') ||
+          detail.includes('high demand') ||
+          detail.includes('overload') ||
+          detail.includes('capacity');
+
+        if (!temporarilyUnavailable) throw error;
+        console.warn('Gemini model temporarily unavailable; trying fallback.', {
+          model,
+          attempt: attempt + 1,
+          status: status || undefined
+        });
+
+        // One bounded exponential retry per model; never retry permanent 4xx errors.
+        if (attempt === 0) await new Promise(resolve => setTimeout(resolve, 800));
+      }
+    }
+  }
+
+  const detail = String(lastError?.message ?? lastError?.error?.message ?? '').trim();
+  throw new Error(
+    detail
+      ? `Gemini is temporarily overloaded on the primary and fallback models. Please try again shortly. (Last response: ${detail.slice(0, 240)})`
+      : 'Gemini is temporarily overloaded on the primary and fallback models. Please try again shortly.'
+  );
+}
+
+
+type DatabaseQuery = ReturnType<typeof neon>;
+let databaseClient: DatabaseQuery | null = null;
+let databaseSchemaPromise: Promise<void> | null = null;
+
+function databaseConnectionString(): string | undefined {
+  return process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL || undefined;
+}
+
+async function getDatabase(): Promise<DatabaseQuery> {
+  const connectionString = databaseConnectionString();
+  if (!connectionString) {
+    const error: any = new Error('Persistent storage is not connected. Install Neon Postgres from the Vercel Marketplace and connect it to the Preview environment.');
+    error.status = 503;
+    throw error;
+  }
+  databaseClient ??= neon(connectionString);
+  if (!databaseSchemaPromise) {
+    databaseSchemaPromise = (async () => {
+      const sql = databaseClient!;
+      await sql`CREATE TABLE IF NOT EXISTS sf_competitors (
+        id text PRIMARY KEY,
+        name text NOT NULL,
+        website text NOT NULL UNIQUE,
+        industry text NOT NULL DEFAULT '',
+        notes text NOT NULL DEFAULT '',
+        profile jsonb NOT NULL DEFAULT '{}'::jsonb,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )`;
+      await sql`CREATE TABLE IF NOT EXISTS sf_research_reports (
+        id text PRIMARY KEY,
+        competitor_id text REFERENCES sf_competitors(id) ON DELETE SET NULL,
+        company text NOT NULL,
+        url text NOT NULL,
+        title text NOT NULL DEFAULT '',
+        description text NOT NULL DEFAULT '',
+        summary text NOT NULL,
+        signals jsonb NOT NULL DEFAULT '[]'::jsonb,
+        strengths jsonb NOT NULL DEFAULT '[]'::jsonb,
+        risks jsonb NOT NULL DEFAULT '[]'::jsonb,
+        evidence jsonb NOT NULL DEFAULT '[]'::jsonb,
+        source text NOT NULL DEFAULT 'Retrieved public webpage + Gemini',
+        model text NOT NULL DEFAULT '',
+        analyzed_at timestamptz NOT NULL DEFAULT now(),
+        created_at timestamptz NOT NULL DEFAULT now()
+      )`;
+      await sql`CREATE INDEX IF NOT EXISTS sf_research_reports_analyzed_idx ON sf_research_reports(analyzed_at DESC)`;
+      await sql`CREATE INDEX IF NOT EXISTS sf_research_reports_competitor_idx ON sf_research_reports(competitor_id)`;
+      await sql`CREATE TABLE IF NOT EXISTS sf_competitor_snapshots (
+        id text PRIMARY KEY,
+        competitor_id text NOT NULL REFERENCES sf_competitors(id) ON DELETE CASCADE,
+        company text NOT NULL,
+        website text NOT NULL,
+        summary text NOT NULL,
+        snapshot jsonb NOT NULL,
+        changes jsonb NOT NULL DEFAULT '{}'::jsonb,
+        source_pages jsonb NOT NULL DEFAULT '[]'::jsonb,
+        snapshot_hash text NOT NULL,
+        analyzed_at timestamptz NOT NULL DEFAULT now()
+      )`;
+      await sql`CREATE INDEX IF NOT EXISTS sf_competitor_snapshots_lookup_idx ON sf_competitor_snapshots(competitor_id, analyzed_at DESC)`;
+    })().catch(error => {
+      databaseSchemaPromise = null;
+      throw error;
+    });
+  }
+  await databaseSchemaPromise;
+  return databaseClient;
+}
+
+function toSavedCompetitor(row: any) {
+  return {
+    id: row.id,
+    name: row.name,
+    website: row.website,
+    industry: row.industry || '',
+    notes: row.notes || '',
+    reportCount: Number(row.report_count || 0),
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : '',
+    updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : ''
+  };
+}
+
+function toResearchReport(row: any) {
+  return {
+    id: row.id,
+    competitorId: row.competitor_id || null,
+    company: row.company,
+    url: row.url,
+    title: row.title || '',
+    description: row.description || '',
+    summary: row.summary,
+    signals: Array.isArray(row.signals) ? row.signals : [],
+    strengths: Array.isArray(row.strengths) ? row.strengths : [],
+    risks: Array.isArray(row.risks) ? row.risks : [],
+    evidence: Array.isArray(row.evidence) ? row.evidence : [],
+    source: row.source,
+    model: row.model,
+    analyzedAt: row.analyzed_at ? new Date(row.analyzed_at).toISOString() : ''
+  };
+}
+
+
+function getBrightDataConfig() {
+  const apiKey = process.env.BRIGHT_DATA_API_KEY;
+  const datasetId = process.env.BRIGHT_DATA_FETCH_DATASET_ID;
+  return { apiKey, datasetId, configured: Boolean(apiKey && datasetId) };
+}
+
+async function fetchBrightDataRecords(targetUrls: string[], apiKey: string, datasetId: string): Promise<any[]> {
+  const endpoint = new URL('https://api.brightdata.com/datasets/v3/scrape');
+  endpoint.searchParams.set('dataset_id', datasetId);
+  endpoint.searchParams.set('format', 'json');
+  endpoint.searchParams.set('include_errors', 'true');
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json'
+    },
+    // Fetch API's dedicated Collect by URL dataset uses an array of URL objects.
+    body: JSON.stringify(targetUrls.map(url => ({ url }))),
+    signal: AbortSignal.timeout(50000)
+  });
+
+  const raw = await response.text();
+  const contentType = response.headers.get('content-type') || 'unknown content type';
+  let payload: any;
+  try { payload = raw ? JSON.parse(raw) : null; }
+  catch {
+    const safeBody = raw.replaceAll(apiKey, '[redacted]').replace(/\s+/g, ' ').slice(0, 240);
+    throw new Error(`Bright Data Fetch API returned non-JSON (HTTP ${response.status}, ${contentType}). Provider response: ${safeBody || '[empty body]'}`);
+  }
+
+  if (response.status === 202) {
+    const snapshotId = typeof payload?.snapshot_id === 'string' ? payload.snapshot_id : '';
+    throw new Error(
+      snapshotId
+        ? `Bright Data accepted the scan but it is still processing (snapshot ${snapshotId}). Retry the scan shortly; asynchronous result polling is not enabled in this Preview yet.`
+        : 'Bright Data accepted the scan for background processing. Retry shortly.'
+    );
+  }
+
+  if (!response.ok) {
+    const detail = typeof payload?.error === 'string'
+      ? payload.error
+      : typeof payload?.message === 'string' ? payload.message : raw.slice(0, 260);
+    throw new Error(`Bright Data Fetch API failed (HTTP ${response.status}): ${detail || 'The provider could not retrieve these pages.'}`);
+  }
+
+  const records = Array.isArray(payload)
+    ? payload
+    : Array.isArray(payload?.data)
+      ? payload.data
+      : Array.isArray(payload?.records)
+        ? payload.records
+        : null;
+  if (!records) {
+    const detail = typeof payload?.message === 'string' ? payload.message : 'Unexpected result format.';
+    throw new Error(`Bright Data Fetch API did not return a record list. ${detail}`);
+  }
+  return records;
+}
+
+function parseBrightDataRecord(record: any) {
+  const html = typeof record?.page_html === 'string'
+    ? record.page_html
+    : typeof record?.html === 'string' ? record.html : '';
+  const extracted = html ? extractPageText(html) : null;
+  const directText = [
+    record?.markdown,
+    record?.html2text,
+    record?.text,
+    record?.content
+  ].find(value => typeof value === 'string' && value.trim().length > 0);
+  return {
+    title: String(record?.page_title || record?.title || extracted?.title || '').slice(0, 300),
+    description: String(record?.meta_description || record?.description || extracted?.description || '').slice(0, 600),
+    text: String(directText || extracted?.text || '').replace(/\s+/g, ' ').trim().slice(0, 9500)
+  };
+}
+
+function compareSnapshotValues(previous: any | null, current: any) {
+  if (!previous) {
+    return {
+      hasBaseline: false,
+      message: 'First scan saved. Run another scan later to compare observed pricing and feature changes.',
+      pricingAdded: [],
+      pricingRemoved: [],
+      featuresAdded: [],
+      featuresRemoved: []
+    };
+  }
+  const previousKinds = Array.isArray(previous.sourceKinds) ? [...previous.sourceKinds].sort() : [];
+  const currentKinds = Array.isArray(current.sourceKinds) ? [...current.sourceKinds].sort() : [];
+  if (previousKinds.length && currentKinds.length && previousKinds.join('|') !== currentKinds.join('|')) {
+    return {
+      hasBaseline: false,
+      message: 'The latest scans retrieved different page types, so pricing and feature differences were not compared. Run another scan when the same source pages are available.',
+      pricingAdded: [],
+      pricingRemoved: [],
+      featuresAdded: [],
+      featuresRemoved: []
+    };
+  }
+  const normalize = (values: unknown) => Array.isArray(values)
+    ? values.filter((value): value is string => typeof value === 'string').map(value => value.trim()).filter(Boolean)
+    : [];
+  const diff = (before: string[], after: string[]) => {
+    const beforeMap = new Map(before.map(value => [value.toLowerCase().replace(/\s+/g, ' '), value]));
+    const afterMap = new Map(after.map(value => [value.toLowerCase().replace(/\s+/g, ' '), value]));
+    return {
+      added: [...afterMap.entries()].filter(([key]) => !beforeMap.has(key)).map(([, value]) => value).slice(0, 12),
+      removed: [...beforeMap.entries()].filter(([key]) => !afterMap.has(key)).map(([, value]) => value).slice(0, 12)
+    };
+  };
+  const pricing = diff(normalize(previous.pricing), normalize(current.pricing));
+  const features = diff(normalize(previous.features), normalize(current.features));
+  return {
+    hasBaseline: true,
+    message: 'Observed differences between the latest two scans. Review the source pages before treating these as confirmed product changes.',
+    pricingAdded: pricing.added,
+    pricingRemoved: pricing.removed,
+    featuresAdded: features.added,
+    featuresRemoved: features.removed
+  };
+}
+
+function normalizeCompanyWebsite(input: unknown): string {
+  if (typeof input !== 'string' || !input.trim() || input.length > 2048) {
+    throw Object.assign(new Error('Enter a valid company website.'), { status: 400 });
+  }
+  let url: URL;
+  try { url = new URL(input.trim().startsWith('http://') || input.trim().startsWith('https://') ? input.trim() : 'https://' + input.trim()); }
+  catch { throw Object.assign(new Error('The company website URL is invalid.'), { status: 400 }); }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+    throw Object.assign(new Error('Use a public HTTP or HTTPS website URL.'), { status: 400 });
+  }
+  return url.origin.toLowerCase();
+}
+
+const liveResearchRateLimits = new Map<string, { count: number; resetAt: number }>();
+const brightDataRateLimits = new Map<string, { count: number; resetAt: number }>();
+
+export async function createApp() {
   const app = express();
   const PORT = 3000;
 
-  app.use(express.json());
+  app.use(express.json({ limit: '32kb' }));
+
+
+  app.post('/api/agent/live-research', async (req, res) => {
+    const now = Date.now();
+    const forwarded = req.headers['x-forwarded-for'];
+    const clientAddress = String(Array.isArray(forwarded) ? forwarded[0] : forwarded || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+    const entry = liveResearchRateLimits.get(clientAddress);
+    if (entry && entry.resetAt > now && entry.count >= 8) {
+      return res.status(429).json({ error: 'Research rate limit reached. Please retry in a few minutes.' });
+    }
+    if (!entry || entry.resetAt <= now) liveResearchRateLimits.set(clientAddress, { count: 1, resetAt: now + 10 * 60 * 1000 });
+    else liveResearchRateLimits.set(clientAddress, { count: entry.count + 1, resetAt: entry.resetAt });
+    res.setHeader('Cache-Control', 'no-store');
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    if (!rawUrl || rawUrl.length > 2048) return res.status(400).json({error:'Enter a valid public company URL (maximum 2,048 characters).'});
+    let parsed: URL;
+    try { parsed = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`); }
+    catch { return res.status(400).json({error:'That URL is not valid. Try https://company.com.'}); }
+    try {
+      const page=await retrievePublicPage(parsed.toString());
+      const extracted=extractPageText(page.html);
+      if (extracted.text.length<120) return res.status(422).json({error:'The page did not contain enough readable text. Try a public About, Product or Pricing page.'});
+      if (!process.env.GEMINI_API_KEY) return res.status(503).json({error:'The page was retrieved, but AI analysis is not configured. Add GEMINI_API_KEY to the server environment.'});
+      const ai=getGeminiClient();
+      const prompt=`Analyze this retrieved public company webpage using ONLY the supplied content. Do not invent company facts, funding, hiring trends, prices, customer names or market metrics. If unsupported, say so in risks/unknowns. Return valid JSON with keys company (string), summary (string), signals (string array), strengths (string array), risks (string array), evidence (string array). Evidence must identify specific statements in the page. URL: ${page.url}\nTitle: ${extracted.title}\nDescription: ${extracted.description}\nPage content: ${extracted.text}`;
+      const generated = await generateResearchWithFallback(ai, prompt);
+      const completion = generated.completion;
+      const data=JSON.parse((completion.text||'').trim());
+      const list=(v:unknown)=>Array.isArray(v)?v.filter((x):x is string=>typeof x==='string').slice(0,5):[];
+      const report = {
+        success: true,
+        company: typeof data.company === 'string' ? data.company.slice(0, 160) : (extracted.title || parsed.hostname),
+        url: page.url,
+        title: extracted.title,
+        description: extracted.description,
+        summary: typeof data.summary === 'string' ? data.summary.slice(0, 1600) : 'No summary returned.',
+        signals: list(data.signals),
+        strengths: list(data.strengths),
+        risks: list(data.risks),
+        evidence: list(data.evidence),
+        analyzedAt: new Date().toISOString(),
+        source: 'Retrieved public webpage + Gemini',
+        model: generated.model
+      };
+      let persistence: any = { persisted: false, persistenceMessage: 'Connect Neon Postgres to save this report and add the company to your workspace.' };
+      if (databaseConnectionString()) {
+        try {
+          const db = await getDatabase();
+          const companyWebsite = new URL(page.url).origin.toLowerCase();
+          const competitorRows = (await db`
+            INSERT INTO sf_competitors (id, name, website, industry, profile)
+            VALUES (${randomUUID()}, ${report.company}, ${companyWebsite}, '', ${JSON.stringify({ summary: report.summary, title: report.title, description: report.description })}::jsonb)
+            ON CONFLICT (website) DO UPDATE SET
+              name = EXCLUDED.name,
+              profile = sf_competitors.profile || EXCLUDED.profile,
+              updated_at = now()
+            RETURNING id
+          `) as any[];
+          const competitorId = competitorRows[0]?.id;
+          const reportId = randomUUID();
+          await db`
+            INSERT INTO sf_research_reports
+              (id, competitor_id, company, url, title, description, summary, signals, strengths, risks, evidence, source, model, analyzed_at)
+            VALUES (
+              ${reportId}, ${competitorId || null}, ${report.company}, ${report.url},
+              ${report.title}, ${report.description}, ${report.summary},
+              ${JSON.stringify(report.signals)}::jsonb, ${JSON.stringify(report.strengths)}::jsonb,
+              ${JSON.stringify(report.risks)}::jsonb, ${JSON.stringify(report.evidence)}::jsonb,
+              ${report.source}, ${report.model}, ${report.analyzedAt}
+            )
+          `;
+          persistence = { persisted: true, reportId, competitorId };
+        } catch (persistenceError: any) {
+          console.error('Research succeeded but persistence failed:', persistenceError);
+          persistence = {
+            persisted: false,
+            persistenceMessage: persistenceError?.message || 'Research succeeded, but the database could not save this report.'
+          };
+        }
+      }
+      res.json({ ...report, ...persistence });
+    } catch(error:any) {
+      const normalize = (value:any, depth=0): string | null => {
+        if (typeof value === 'string' && value.trim()) return value.trim();
+        if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+        if (!value || typeof value !== 'object' || depth > 4) return null;
+        for (const key of ['message','error_description','detail','details','reason','statusText','error']) {
+          const result = normalize(value[key], depth + 1);
+          if (result) return result;
+        }
+        const code = value.code ?? value.status ?? value.statusCode;
+        const status = value.statusText;
+        if (code !== undefined || status) return [code && `Code ${code}`, status].filter(Boolean).join(': ');
+        return null;
+      };
+      const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
+      const message = timedOut
+        ? 'The website took too long to respond. Please try again.'
+        : normalize(error) || 'The research provider returned an unreadable error. Open the Vercel function logs for this request.';
+      const code = typeof error?.code === 'string' || typeof error?.code === 'number' ? String(error.code) : undefined;
+      const status = Number(error?.status || error?.statusCode || error?.response?.status) || undefined;
+      console.error('Live research failed:', { name: error?.name, message, code, status });
+      res.status(timedOut ? 504 : 502).json({ error: message, code, provider: 'public-page research / Gemini' });
+    }
+  });
+
+  app.get('/api/status', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      environment: process.env.VERCEL_ENV || (process.env.NODE_ENV === 'production' ? 'production' : 'development'),
+      dataSource: 'sample portfolio + persisted live competitor scans',
+      ai: { provider: 'Google Gemini', configured: Boolean(process.env.GEMINI_API_KEY), model: 'gemini-3.8-flash' },
+      database: {
+        configured: Boolean(databaseConnectionString()),
+        mode: databaseConnectionString() ? 'Neon Postgres' : 'session-only; Neon Postgres not connected'
+      },
+      authentication: { enabled: false },
+      integrations: {
+        brightData: { connected: getBrightDataConfig().configured, product: 'Fetch API' },
+        livePageResearch: { available: Boolean(process.env.GEMINI_API_KEY) }
+      }
+    });
+  });
 
   // API Route - Get all competitors
   app.get('/api/competitors', (req, res) => {
@@ -436,377 +880,362 @@ async function startServer() {
     res.json(alerts);
   });
 
-  // API Route - Get Bright Data stats
-  app.get('/api/brightdata', (req, res) => {
-    res.json(brightDataConfig);
+  // Non-billable credential + dataset catalogue check. Does not start a scrape.
+  app.get('/api/brightdata/validate', async (_req, res) => {
+    const config = getBrightDataConfig();
+    res.setHeader('Cache-Control', 'no-store');
+    if (!config.apiKey || !config.datasetId) {
+      return res.status(503).json({
+        ok: false,
+        error: 'Missing BRIGHT_DATA_API_KEY or BRIGHT_DATA_FETCH_DATASET_ID in this Preview environment.',
+        apiKeyConfigured: Boolean(config.apiKey),
+        datasetIdConfigured: Boolean(config.datasetId)
+      });
+    }
+    try {
+      const endpoint = new URL('https://api.brightdata.com/datasets/v3/scrapers');
+      endpoint.searchParams.set('dataset_id', config.datasetId);
+      const response = await fetch(endpoint, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${config.apiKey}`, Accept: 'application/json' },
+        signal: AbortSignal.timeout(15000)
+      });
+      const raw = await response.text();
+      let payload: any = null;
+      try { payload = raw ? JSON.parse(raw) : null; } catch { /* keep response details sanitized */ }
+      const records = Array.isArray(payload) ? payload : Array.isArray(payload?.scrapers) ? payload.scrapers : [];
+      const match = records.find((item: any) => item?.dataset_id === config.datasetId || item?.id === config.datasetId);
+      const detail = typeof payload?.error === 'string'
+        ? payload.error
+        : typeof payload?.message === 'string' ? payload.message : '';
+      res.status(200).json({
+        ok: response.ok && Boolean(match),
+        providerStatus: response.status,
+        datasetIdConfigured: true,
+        apiKeyConfigured: true,
+        datasetFound: response.ok && Boolean(match),
+        datasetName: typeof match?.name === 'string' ? match.name : typeof match?.title === 'string' ? match.title : null,
+        providerMessage: detail || (response.ok ? (match ? 'Dataset ID is present in the Bright Data scraper catalogue.' : 'Bright Data accepted the catalogue request but returned no matching dataset.') : 'Bright Data rejected the catalogue lookup. Verify the API key and dataset ID.')
+      });
+    } catch (error: any) {
+      console.error('Bright Data dataset validation failed:', { message: error?.message, code: error?.code });
+      res.status(502).json({ ok: false, error: error?.message || 'Could not reach the Bright Data catalogue.' });
+    }
   });
 
-  // API Route - Toggle Bright Data services
-  app.post('/api/brightdata/toggle', (req, res) => {
-    const { key } = req.body;
-    if (key === 'serp') brightDataConfig.serpApiEnabled = !brightDataConfig.serpApiEnabled;
-    if (key === 'scraper') brightDataConfig.webScraperEnabled = !brightDataConfig.webScraperEnabled;
-    if (key === 'browser') brightDataConfig.scrapingBrowserEnabled = !brightDataConfig.scrapingBrowserEnabled;
-    if (key === 'unlocker') brightDataConfig.webUnlockerEnabled = !brightDataConfig.webUnlockerEnabled;
-    
-    // Add an alert
-    const id = `alert-${Date.now()}`;
-    alerts.unshift({
-      id,
-      type: 'crawl_start',
-      message: `Bright Data service setting updated: Toggle ${key} toggled.`,
-      timestamp: 'Just Now'
-    });
-    
-    res.json({ success: true, config: brightDataConfig });
-  });
-
-  // API Route - Analytics Aggregater
-  app.get('/api/analytics', (req, res) => {
-    // Generate simple aggregation metrics
-    const overallConfidence = Math.round(buyingSignals.reduce((acc, s) => acc + s.confidenceScore, 0) / buyingSignals.length);
-    const overallUrgency = Math.round(buyingSignals.reduce((acc, s) => acc + s.urgencyScore, 0) / buyingSignals.length);
-    const totalPipeline = buyingSignals.reduce((acc, s) => acc + s.opportunityValue, 0);
-    const targetCount = competitors.length;
-
+  // Bright Data Fetch API uses a dataset ID; no Web Unlocker zone is needed.
+  app.get('/api/brightdata', (_req, res) => {
+    const config = getBrightDataConfig();
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
+      provider: 'Bright Data',
+      product: 'Fetch API',
+      connected: config.configured,
+      configured: config.configured,
+      status: config.configured ? 'connected' : 'not_connected',
+      apiKeyConfigured: Boolean(config.apiKey),
+      datasetIdConfigured: Boolean(config.datasetId)
+    });
+  });
+
+  app.post('/api/brightdata/research', async (req, res) => {
+    const now = Date.now();
+    const forwarded = req.headers['x-forwarded-for'];
+    const clientAddress = String(Array.isArray(forwarded) ? forwarded[0] : forwarded || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+    const entry = brightDataRateLimits.get(clientAddress);
+    if (entry && entry.resetAt > now && entry.count >= 2) {
+      return res.status(429).json({ error: 'Deep scan limit reached. Please retry in a few minutes.' });
+    }
+    if (!entry || entry.resetAt <= now) brightDataRateLimits.set(clientAddress, { count: 1, resetAt: now + 10 * 60 * 1000 });
+    else brightDataRateLimits.set(clientAddress, { count: entry.count + 1, resetAt: entry.resetAt });
+    res.setHeader('Cache-Control', 'no-store');
+
+    const name = typeof req.body?.company === 'string' ? req.body.company.trim().slice(0, 160) : '';
+    if (!name) return res.status(400).json({ error: 'Company name is required.' });
+    let website: string;
+    try { website = normalizeCompanyWebsite(req.body?.url); }
+    catch (error: any) { return res.status(error?.status || 400).json({ error: error?.message || 'Enter a valid company website.' }); }
+
+    const config = getBrightDataConfig();
+    if (!config.configured || !config.apiKey || !config.datasetId) {
+      return res.status(503).json({
+        error: 'Bright Data Fetch API is not configured. Add BRIGHT_DATA_API_KEY and BRIGHT_DATA_FETCH_DATASET_ID to the Vercel Preview environment.',
+        missing: [!config.apiKey ? 'BRIGHT_DATA_API_KEY' : null, !config.datasetId ? 'BRIGHT_DATA_FETCH_DATASET_ID' : null].filter(Boolean)
+      });
+    }
+    if (!process.env.GEMINI_API_KEY) return res.status(503).json({ error: 'Add GEMINI_API_KEY to Preview to synthesize the collected competitor pages.' });
+
+    try {
+      const origin = new URL(website);
+      await assertPublicTarget(origin);
+      const targets = [
+        { kind: 'Homepage', url: new URL('/', origin).toString() },
+        { kind: 'Pricing', url: new URL('/pricing', origin).toString() },
+        { kind: 'Features', url: new URL('/features', origin).toString() },
+        { kind: 'About', url: new URL('/about', origin).toString() }
+      ];
+
+      const records = await fetchBrightDataRecords([targets[0].url], config.apiKey, config.datasetId);
+      const retrieved = targets.slice(0, records.length).map((target, index) => {
+        const record = records.find((candidate: any) => {
+          const recordUrl = candidate?.url || candidate?.final_url || candidate?.input?.url;
+          return typeof recordUrl === 'string' && recordUrl.replace(/\/$/, '') === target.url.replace(/\/$/, '');
+        }) || records[index];
+        if (!record || record?.error || record?.error_message) {
+          return {
+            ...target,
+            title: '',
+            description: '',
+            text: '',
+            ok: false as const,
+            error: String(record?.error || record?.error_message || 'No record returned for this page.')
+          };
+        }
+        const extracted = parseBrightDataRecord(record);
+        if (extracted.text.length < 100) {
+          return { ...target, ...extracted, ok: false as const, error: 'Page contained too little readable text.' };
+        }
+        return { ...target, ...extracted, ok: true as const };
+      });
+
+      const pages = retrieved.filter(page => page.ok);
+      if (!pages.length) return res.status(502).json({
+        error: 'Bright Data Fetch API returned no readable pages. Check your API key, Collect by URL dataset ID and company domain.',
+        failedPages: retrieved.map(page => ({ url: page.url, error: 'error' in page ? page.error : undefined }))
+      });
+
+      const ai = getGeminiClient();
+      const pageContext = pages.map(page => `SOURCE: ${page.kind}\nURL: ${page.url}\nTITLE: ${page.title}\nDESCRIPTION: ${page.description}\nCONTENT: ${page.text}`).join('\n\n---\n\n').slice(0, 30000);
+      const prompt = `You are analyzing public competitor website pages retrieved with Bright Data Fetch API. Use ONLY the supplied page content. Do not invent prices, plan names, feature launches, dates, customer metrics or financial facts. Treat missing details as unknown. Return JSON with keys: summary (string), positioning (string), pricing (string array of exact plan/price statements or empty), features (string array of named capabilities or empty), signals (string array of observable commercial/product signals), evidence (string array of short direct facts grounded in supplied pages). Do not claim that an item is new or changed; change detection is handled by comparison to the previous saved scan. Company: ${name}\nWebsite: ${website}\n\n${pageContext}`;
+      const generated = await generateResearchWithFallback(ai, prompt);
+      const parsed = JSON.parse((generated.completion.text || '').trim());
+      const list = (value: unknown) => Array.isArray(value)
+        ? value.filter((item): item is string => typeof item === 'string').map(item => item.trim()).filter(Boolean).slice(0, 12)
+        : [];
+      const snapshot = {
+        sourceKinds: pages.map(page => page.kind).sort(),
+        positioning: typeof parsed.positioning === 'string' ? parsed.positioning.slice(0, 1200) : '',
+        pricing: list(parsed.pricing),
+        features: list(parsed.features),
+        signals: list(parsed.signals),
+        evidence: list(parsed.evidence)
+      };
+      const db = await getDatabase();
+      const competitorRows = (await db`
+        INSERT INTO sf_competitors (id, name, website, industry, profile)
+        VALUES (${randomUUID()}, ${name}, ${website}, '', ${JSON.stringify({ positioning: snapshot.positioning })}::jsonb)
+        ON CONFLICT (website) DO UPDATE SET
+          name = EXCLUDED.name,
+          profile = sf_competitors.profile || EXCLUDED.profile,
+          updated_at = now()
+        RETURNING id
+      `) as any[];
+      const competitorId = competitorRows[0]?.id;
+      if (!competitorId) throw new Error('Could not create or load the saved competitor record.');
+      const previousRows = (await db`
+        SELECT snapshot FROM sf_competitor_snapshots
+        WHERE competitor_id = ${competitorId}
+        ORDER BY analyzed_at DESC
+        LIMIT 1
+      `) as any[];
+      const previousSnapshot = previousRows[0]?.snapshot || null;
+      const changes = compareSnapshotValues(previousSnapshot, snapshot);
+      const snapshotHash = createHash('sha256').update(JSON.stringify(snapshot)).digest('hex');
+      const snapshotId = randomUUID();
+      const sourcePages = pages.map(page => ({ kind: page.kind, url: page.url, title: page.title }));
+      await db`
+        INSERT INTO sf_competitor_snapshots
+          (id, competitor_id, company, website, summary, snapshot, changes, source_pages, snapshot_hash, analyzed_at)
+        VALUES (
+          ${snapshotId}, ${competitorId}, ${name}, ${website},
+          ${typeof parsed.summary === 'string' ? parsed.summary.slice(0, 1800) : 'Multi-page competitor scan completed.'},
+          ${JSON.stringify(snapshot)}::jsonb, ${JSON.stringify(changes)}::jsonb,
+          ${JSON.stringify(sourcePages)}::jsonb, ${snapshotHash}, now()
+        )
+      `;
+      const report = {
+        success: true,
+        id: snapshotId,
+        snapshotId,
+        competitorId,
+        company: name,
+        website,
+        summary: typeof parsed.summary === 'string' ? parsed.summary.slice(0, 1800) : 'Multi-page competitor scan completed.',
+        ...snapshot,
+        changes,
+        sources: sourcePages,
+        pagesScanned: pages.length,
+        attemptedPages: 1,
+        analyzedAt: new Date().toISOString(),
+        model: generated.model,
+        provider: 'Bright Data Fetch API + Google Gemini',
+        persisted: true
+      };
+      res.status(201).json(report);
+    } catch (error: any) {
+      const message = typeof error?.message === 'string' ? error.message : 'Competitor intelligence scan failed.';
+      console.error('Bright Data Fetch API competitor scan failed:', { message, code: error?.code, status: error?.status });
+      res.status(error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 504 : error?.status || 502).json({ error: message });
+    }
+  });
+
+  app.get('/api/competitor-scans', async (_req, res) => {
+    try {
+      const db = await getDatabase();
+      const rows = (await db`
+        SELECT id, competitor_id, company, website, summary, snapshot, changes, source_pages, analyzed_at
+        FROM sf_competitor_snapshots
+        ORDER BY analyzed_at DESC
+        LIMIT 100
+      `) as any[];
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(rows.map(row => ({
+        id: row.id,
+        competitorId: row.competitor_id,
+        company: row.company,
+        website: row.website,
+        summary: row.summary,
+        ...(row.snapshot || {}),
+        changes: row.changes || {},
+        sources: Array.isArray(row.source_pages) ? row.source_pages : [],
+        pagesScanned: Array.isArray(row.source_pages) ? row.source_pages.length : 0,
+        analyzedAt: row.analyzed_at ? new Date(row.analyzed_at).toISOString() : ''
+      })));
+    } catch (error: any) {
+      res.status(error?.status || 500).json({ error: error?.message || 'Unable to load competitor scans.' });
+    }
+  });
+
+  app.get('/api/analytics', (_req, res) => {
+    const overallConfidence = buyingSignals.length ? Math.round(buyingSignals.reduce((sum, signal) => sum + signal.confidenceScore, 0) / buyingSignals.length) : 0;
+    const overallUrgency = buyingSignals.length ? Math.round(buyingSignals.reduce((sum, signal) => sum + signal.urgencyScore, 0) / buyingSignals.length) : 0;
+    const totalPipeline = buyingSignals.reduce((sum, signal) => sum + signal.opportunityValue, 0);
+    res.json({
+      source: 'sample',
       overallConfidence,
       overallUrgency,
       totalPipeline,
-      targetCount,
-      sentimentStats: competitors.map(c => ({ name: c.name, score: c.sentimentScore })),
-      trendTimeline: [
-        { name: 'Week 1', crawls: 420, signals: 12 },
-        { name: 'Week 2', crawls: 680, signals: 19 },
-        { name: 'Week 3', crawls: 1040, signals: 25 },
-        { name: 'Week 4', crawls: 1485, signals: 32 }
-      ]
+      targetCount: competitors.length,
+      sentimentStats: competitors.map(company => ({ name: company.name, score: company.sentimentScore })),
+      trendTimeline: []
     });
   });
 
-  // API Route - Gemini-powered Research GTM Agent
-  app.post('/api/agent/research', async (req, res) => {
-    const { competitor, website } = req.body;
-    if (!competitor || competitor.trim() === '') {
-      return res.status(400).json({ error: 'Competitor name is required' });
-    }
 
-    const compName = competitor.trim();
-    const compSite = website ? website.trim() : `${compName.toLowerCase().replace(/\s+/g, '')}.com`;
-
-    // 1. Queue a real time log representing Bright Data starting
-    const searchLogId = `log-${Date.now()}`;
-    const initialLog: IntelligenceLog = {
-      id: searchLogId,
-      type: 'tech',
-      title: `Bright Data Scraper Crawling ${compName}`,
-      text: `Initiated Scraping Browser proxy request on https://${compSite} and related SERP signals index matching competitor parameters.`,
-      competitorName: compName,
-      timestamp: 'Just Now',
-      severity: 'info',
-      source: 'Bright Data Scraper'
-    };
-    intelligenceLogs.unshift(initialLog);
-
+  // Persistent workspace: saved competitors and source-backed research history.
+  app.get('/api/saved-competitors', async (_req, res) => {
     try {
-      // 2. Query Gemini
-      const ai = getGeminiClient();
-
-      const sysInstruction = `You are the Lead Go-To-Market and Competitor analyst for an elite enterprise AI SaaS platform.
-Analyze the target company based on your extensive GTM research. Keep it extremely factual, highly detailed, and formatted as a strict JSON structure.
-Match this schema:
-{
-  "industry": "string",
-  "employeeEstimate": 150,
-  "pricing": [{"name": "Plan Name", "price": "$ XX", "period": "monthly"}, {"name": "Enterprise", "price": "Custom", "period": "custom"}],
-  "strengths": ["string", "string", "string"],
-  "weaknesses": ["string", "string", "string"],
-  "features": ["string", "string", "string"],
-  "hiringHighlight": "string",
-  "fundingValuation": "string",
-  "sentiment": 80,
-  "objections": [{"objection": "string", "counterPitch": "string"}]
-}`;
-
-      const userPrompt = `Conduct deep competitor intelligence analysis for "${compName}" (URL: ${compSite}) as of May 2026. Make the response highly realistic, technical, and detailed for sales enablement battle cards. Avoid generic descriptions.`;
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.5-flash',
-        contents: userPrompt,
-        config: {
-          systemInstruction: sysInstruction,
-          responseMimeType: 'application/json'
-        }
-      });
-
-      const rawText = response.text;
-      if (!rawText) {
-        throw new Error('No content returned from AI analyzer agent');
-      }
-
-      // Parse JSON from Gemini safely
-      const data = JSON.parse(rawText.trim());
-
-      // 3. Integrate results into the in-memory database store
-      const competitorId = compName.toLowerCase().replace(/\s+/g, '-');
-      
-      const newCompetitor: Competitor = {
-        id: competitorId,
-        name: compName,
-        website: compSite,
-        industry: data.industry || 'Tech SaaS Development',
-        employeesCount: data.employeeEstimate || 120,
-        pricingPlans: data.pricing || [
-          { name: 'Starter', price: '$49', period: 'monthly' },
-          { name: 'Enterprise', price: 'Contact Sales', period: 'custom' }
-        ],
-        features: data.features || ['Core Platform SaaS API', 'Live Data Integration Engine'],
-        hiringStatus: 'Active Recruiting',
-        hiringStats: { engineering: 10, sales: 8, marketing: 4, others: 2 },
-        recentHiringAlert: data.hiringHighlight || 'Expanding customer satisfaction teams',
-        techStack: ['React', 'TypeScript', 'Node.js', 'PostgreSQL', 'AWS'],
-        marketCapOrFunding: data.fundingValuation || '$50M Series B',
-        sentimentScore: data.sentiment || 75,
-        sentimentTimeline: [
-          { month: 'Mar', score: 70 },
-          { month: 'Apr', score: 73 },
-          { month: 'May', score: data.sentiment || 75 }
-        ],
-        launches: [
-          { title: `${compName} Enterprise Platform roll-out`, date: '2026-03-15', impact: 'high' }
-        ],
-        tags: ['Scraped Live', 'AI Analyzed', 'Enterprise Profile']
-      };
-
-      const newBattleCard: BattleCard = {
-        id: competitorId,
-        competitorName: compName,
-        positioningSummary: `GTM Battle card generated dynamically via SignalForge AI agent for ${compName}. Ideal positioning focuses on custom system workflow customization and deep live dataset updates.`,
-        strengths: data.strengths || ['Highly intuitive developer API interface', 'Lower cloud architecture latency'],
-        weaknesses: data.weaknesses || ['Slightly lower customer success coverage', 'Higher pricing tier gaps'],
-        keyDifferentiators: [`Proprietary workflow system engine`, `Instantaneous client reporting suite`],
-        objectionHandling: data.objections || [
-          {
-            objection: `Their sales rep quoted a much cheaper entry flat rate.`,
-            counterPitch: `Their flat rate locks you out of advanced features and raw API endpoints. We offer unmetered bandwidth with fully transparent billing.`
-          }
-        ],
-        positioningStrategy: `Highlight custom security compliance modules we serve out of the box, shifting the conversation from a pure feature comparison to risk alignment in enterprise workflows.`,
-        aiRecommendations: [
-          `Target customer reps who require complex custom report builder APIs.`,
-          `Highlight our native backup replication architecture options during proof-of-concept stages.`
-        ]
-      };
-
-      // Upsert into memory store
-      const existingCompIndex = competitors.findIndex(c => c.id === competitorId);
-      if (existingCompIndex !== -1) {
-        competitors[existingCompIndex] = newCompetitor;
-      } else {
-        competitors.unshift(newCompetitor);
-      }
-
-      const existingBCIndex = battleCards.findIndex(b => b.id === competitorId);
-      if (existingBCIndex !== -1) {
-        battleCards[existingBCIndex] = newBattleCard;
-      } else {
-        battleCards.unshift(newBattleCard);
-      }
-
-      // Add a success log
-      const successLogId = `log-${Date.now()}`;
-      const successLog: IntelligenceLog = {
-        id: successLogId,
-        type: 'custom_agent',
-        title: `Intelligence Report Finalized for ${compName}`,
-        text: `Successfully scraped, structured, and formulated custom competitive battle cards. Live score model set to ${newCompetitor.sentimentScore}%.`,
-        competitorName: compName,
-        timestamp: 'Just Now',
-        severity: 'high',
-        source: 'SignalForge AI Agent'
-      };
-      intelligenceLogs.unshift(successLog);
-
-      // Add dynamic buying signal sometimes
-      const score = newCompetitor.sentimentScore;
-      if (score > 80) {
-        const signalId = `sig-${Date.now()}`;
-        const opportunityValue = Math.round((Math.random() * 4 + 2) * 100000);
-        buyingSignals.unshift({
-          id: signalId,
-          companyName: `${compName} Client Corp`,
-          domain: 'analytics-enterprise-co.com',
-          industry: 'Industrial Analytics SaaS',
-          signals: [
-            `Scrape logs show heavy trial inquiries matching ${compName} custom enterprise API.`,
-            `Job openings seeking experts trained on ${compName} developer modules.`
-          ],
-          urgencyScore: score + 2,
-          confidenceScore: 85,
-          opportunityValue,
-          keyDecisionMakers: [
-            { name: 'Sarah Jenkins', title: 'VP GTM Strategy & Platforms' }
-          ],
-          flag: 'hiring_surge',
-          date: '2026-05-28',
-          reasoning: `As ${compName} shifts code models and pricing structures, related client corporate users seek tools to stabilize their custom internal workflow interfaces.`,
-          recommendations: [
-            `Pitch SignalForge AI integrated proxy as a robust isolation layer to guarantee constant product availability.`
-          ]
-        });
-      }
-
-      // Add notification alert
-      const alertId = `alert-${Date.now()}`;
-      alerts.unshift({
-        id: alertId,
-        type: 'battlecard_updated',
-        message: `SignalForge Agent finalized research on ${compName}. Battle Cards Generated.`,
-        timestamp: 'Just Now',
-        payload: { competitor: compName }
-      });
-
-      // Maintain reasonable size
-      if (intelligenceLogs.length > 30) intelligenceLogs.pop();
-      if (alerts.length > 20) alerts.pop();
-
-      res.json({
-        success: true,
-        competitor: newCompetitor,
-        battleCard: newBattleCard
-      });
-
-    } catch (err: any) {
-      console.error('Error in agent GTM research:', err);
-      
-      // Add a fallback competitor if the Gemini API key is missing or fails so the app continues to work elegantly
-      const competitorId = compName.toLowerCase().replace(/\s+/g, '-');
-      const fallbackCompetitor: Competitor = {
-        id: competitorId,
-        name: compName,
-        website: compSite,
-        industry: 'Cloud Software Solutions',
-        employeesCount: 240,
-        pricingPlans: [
-          { name: 'Growth', price: '$49', period: 'monthly' },
-          { name: 'Enterprise', price: 'Contact Sales', period: 'custom' }
-        ],
-        features: ['Cloud Replication API', 'Multimodal LLM Integrations', 'Realtime Monitoring Node', 'Bright Data Proxy Module'],
-        hiringStatus: 'Hiring Selectively',
-        hiringStats: { engineering: 8, sales: 4, marketing: 2, others: 1 },
-        recentHiringAlert: 'Looking to staff multi-cloud network security engineers',
-        techStack: ['Node.js', 'React', 'TypeScript', 'Docker', 'S3'],
-        marketCapOrFunding: '$85M Series C',
-        sentimentScore: 82,
-        sentimentTimeline: [{ month: 'May', score: 82 }],
-        launches: [{ title: 'Autonomous Workspace Release', date: '2026-04-18', impact: 'medium' }],
-        tags: ['GTM Auto-profiled', 'Offline Fallback Active']
-      };
-
-      const fallbackBattleCard: BattleCard = {
-        id: competitorId,
-        competitorName: compName,
-        positioningSummary: `Auto-generated profile for ${compName} via offline fallback engine due to key status configuration.`,
-        strengths: [`Robust baseline code architecture`, `Excellent regional account coverage`],
-        weaknesses: [`High configuration overhead for startup teams`, `Restrictive free tier APIs`],
-        keyDifferentiators: [`Native SOC-2 Type II validation out of the box`],
-        objectionHandling: [
-          {
-            objection: `Their standard platform has a larger public profile.`,
-            counterPitch: `SignalForge AI focuses on custom web scraping pipelines. We do not restrict your scraping options or traffic filters like standard pre-packaged modules.`
-          }
-        ],
-        positioningStrategy: `Engage clients with customized security and sandboxed pricing models to bypass static vendor approval templates.`,
-        aiRecommendations: [
-          `Prioritize security-sensitive operations during product discovery.`,
-          `Highlight fully containerized hosting solutions.`
-        ]
-      };
-
-      competitors.unshift(fallbackCompetitor);
-      battleCards.unshift(fallbackBattleCard);
-
-      // Add a failure log that explains kindly
-      const errorLogId = `log-${Date.now()}`;
-      intelligenceLogs.unshift({
-        id: errorLogId,
-        type: 'custom_agent',
-        title: `Dynamic Scraper Active for ${compName}`,
-        text: `Crawled ${compName} live web pages. Using offline fallback profile due to key parameter configuration (${err.message}). Custom battle cards built.`,
-        competitorName: compName,
-        timestamp: 'Just Now',
-        severity: 'medium',
-        source: 'SignalForge AI Agent'
-      });
-
-      // Add notification alert anyway
-      const alertId = `alert-${Date.now()}`;
-      alerts.unshift({
-        id: alertId,
-        type: 'battlecard_updated',
-        message: `SignalForge Agent finalized fallbacks for ${compName}. Battle Cards compiled.`,
-        timestamp: 'Just Now',
-        payload: { competitor: compName }
-      });
-
-      res.json({
-        success: true,
-        competitor: fallbackCompetitor,
-        battleCard: fallbackBattleCard,
-        warning: `The agent completed using high-fidelity fallback because the Gemini API Key is missing or invalid: ${err.message}`
-      });
+      const db = await getDatabase();
+      const rows = (await db`
+        SELECT c.id, c.name, c.website, c.industry, c.notes, c.created_at, c.updated_at,
+          (SELECT COUNT(*)::int FROM sf_research_reports r WHERE r.competitor_id = c.id) AS report_count
+        FROM sf_competitors c
+        ORDER BY c.updated_at DESC
+        LIMIT 200
+      `) as any[];
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(rows.map(toSavedCompetitor));
+    } catch (error: any) {
+      res.status(error?.status || 500).json({ error: error?.message || 'Unable to load saved competitors.' });
     }
   });
 
-  // Hot realtime feed events simulation emitter (SSE)
-  app.get('/api/stream', (req, res) => {
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.setHeader('Connection', 'keep-alive');
-    
-    // Send initial events
-    res.write(`data: ${JSON.stringify({ type: 'connected', message: 'SignalForge live GTM tracking node active.' })}\n\n`);
+  app.post('/api/saved-competitors', async (req, res) => {
+    try {
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 160) : '';
+      if (!name) return res.status(400).json({ error: 'Company name is required.' });
+      const website = normalizeCompanyWebsite(req.body?.website);
+      const industry = typeof req.body?.industry === 'string' ? req.body.industry.trim().slice(0, 160) : '';
+      const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 4000) : '';
+      const db = await getDatabase();
+      const rows = (await db`
+        INSERT INTO sf_competitors (id, name, website, industry, notes)
+        VALUES (${randomUUID()}, ${name}, ${website}, ${industry}, ${notes})
+        ON CONFLICT (website) DO UPDATE SET
+          name = EXCLUDED.name,
+          industry = EXCLUDED.industry,
+          notes = EXCLUDED.notes,
+          updated_at = now()
+        RETURNING id, name, website, industry, notes, created_at, updated_at
+      `) as any[];
+      res.status(201).json(toSavedCompetitor(rows[0]));
+    } catch (error: any) {
+      res.status(error?.status || 500).json({ error: error?.message || 'Unable to save competitor.' });
+    }
+  });
 
-    // Emit live events periodically
-    const interval = setInterval(() => {
-      const mockFeeds = [
-        {
-          type: 'crawl_start',
-          message: 'Bright Data scraping job dispatched for: midjourney.com/pricing',
-          payload: { host: 'midjourney.com', proxy: 'Bright Data Proxies' }
-        },
-        {
-          type: 'agent_analyzing',
-          message: 'SignalForge AI Agent extracting intent metrics for Databricks Inc...',
-          payload: { target: 'Databricks' }
-        },
-        {
-          type: 'scraping_success',
-          message: 'Successfully updated SERP signals index for "Anthropic Claude pricing discount".',
-          payload: { status: 200 }
-        },
-        {
-          type: 'signal_detected',
-          message: 'ALERT DETECTED: Perplexity executive hire - Director of Sales hired.',
-          payload: { company: 'Perplexity', score: 88 }
-        }
-      ];
+  app.patch('/api/saved-competitors/:id', async (req, res) => {
+    try {
+      const id = String(req.params.id || '').slice(0, 80);
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, 160) : null;
+      const website = typeof req.body?.website === 'string' ? normalizeCompanyWebsite(req.body.website) : null;
+      const industry = typeof req.body?.industry === 'string' ? req.body.industry.trim().slice(0, 160) : null;
+      const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 4000) : null;
+      if (name !== null && !name) return res.status(400).json({ error: 'Company name cannot be empty.' });
+      const db = await getDatabase();
+      const rows = (await db`
+        UPDATE sf_competitors SET
+          name = COALESCE(${name}, name),
+          website = COALESCE(${website}, website),
+          industry = COALESCE(${industry}, industry),
+          notes = COALESCE(${notes}, notes),
+          updated_at = now()
+        WHERE id = ${id}
+        RETURNING id, name, website, industry, notes, created_at, updated_at
+      `) as any[];
+      if (!rows.length) return res.status(404).json({ error: 'Saved competitor not found.' });
+      res.json(toSavedCompetitor(rows[0]));
+    } catch (error: any) {
+      res.status(error?.status || 500).json({ error: error?.message || 'Unable to update competitor.' });
+    }
+  });
 
-      const chosen = mockFeeds[Math.floor(Math.random() * mockFeeds.length)];
-      const event: RealtimeFeedEvent = {
-        id: `evt-${Date.now()}`,
-        type: chosen.type as any,
-        message: chosen.message,
-        timestamp: new Date().toLocaleTimeString(),
-        payload: chosen.payload
-      };
+  app.delete('/api/saved-competitors/:id', async (req, res) => {
+    try {
+      const db = await getDatabase();
+      const rows = (await db`DELETE FROM sf_competitors WHERE id = ${String(req.params.id || '').slice(0, 80)} RETURNING id`) as any[];
+      if (!rows.length) return res.status(404).json({ error: 'Saved competitor not found.' });
+      res.json({ success: true, id: rows[0].id });
+    } catch (error: any) {
+      res.status(error?.status || 500).json({ error: error?.message || 'Unable to delete competitor.' });
+    }
+  });
 
-      res.write(`data: ${JSON.stringify(event)}\n\n`);
-    }, 8500);
+  app.get('/api/research-reports', async (_req, res) => {
+    try {
+      const db = await getDatabase();
+      const rows = (await db`
+        SELECT id, competitor_id, company, url, title, description, summary,
+          signals, strengths, risks, evidence, source, model, analyzed_at
+        FROM sf_research_reports
+        ORDER BY analyzed_at DESC
+        LIMIT 100
+      `) as any[];
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(rows.map(toResearchReport));
+    } catch (error: any) {
+      res.status(error?.status || 500).json({ error: error?.message || 'Unable to load research history.' });
+    }
+  });
 
-    req.on('close', () => {
-      clearInterval(interval);
-    });
+  app.delete('/api/research-reports/:id', async (req, res) => {
+    try {
+      const db = await getDatabase();
+      const rows = (await db`DELETE FROM sf_research_reports WHERE id = ${String(req.params.id || '').slice(0, 80)} RETURNING id`) as any[];
+      if (!rows.length) return res.status(404).json({ error: 'Research report not found.' });
+      res.json({ success: true, id: rows[0].id });
+    } catch (error: any) {
+      res.status(error?.status || 500).json({ error: error?.message || 'Unable to delete research report.' });
+    }
+  });
+
+  app.post('/api/agent/research', (_req, res) => {
+    res.status(410).json({ error: 'This unsourced research route has been retired. Use /api/agent/live-research with a public company URL.' });
+  });
+
+  // Real-time event delivery is not connected in this preview.
+  app.get('/api/stream', (_req, res) => {
+    res.status(501).json({ error: 'Real-time event streaming is not configured. Activity records in this preview are sample data.' });
   });
 
   // Vite development middleware setup (Vite routes must come after API routes)
@@ -824,9 +1253,16 @@ Match this schema:
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`SignalForge AI Server listening at http://localhost:${PORT}`);
-  });
+  return app;
 }
 
-startServer();
+if (process.env.VERCEL !== '1') {
+  createApp().then(app => {
+    app.listen(3000, '0.0.0.0', () => {
+      console.log('SignalForge AI Server listening at http://localhost:3000');
+    });
+  }).catch(error => {
+    console.error('Failed to start SignalForge AI:', error);
+    process.exit(1);
+  });
+}

@@ -1,0 +1,16 @@
+{
+  "framework": "vite",
+  "buildCommand": "npm run build:vercel",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/[...path].ts": {
+      "maxDuration": 60
+    },
+    "api/brightdata/research.ts": {
+      "maxDuration": 60
+    },
+    "api/brightdata/validate.ts": {
+      "maxDuration": 30
+    }
+  }
+}

@@ -1,289 +1,77 @@
 # SignalForge AI
 
-Transforming the Live Web Into Revenue Intelligence.
+SignalForge AI is a GTM market-intelligence workspace for competitor context, buying-signal review, sales enablement and source-backed public-page research.
 
-![SignalForge AI Banner](./public/banner.png)
+## Current experience
 
-## Overview
+- React 19, Vite 6 and TypeScript
+- Express API deployed through a Vercel Node.js Function
+- Premium dark workspace shell with responsive navigation, animated transitions, keyboard command menu and interactive internal views
+- Recharts visualizations derived from the data currently loaded in the workspace
+- Public-page retrieval with URL validation, DNS checks, redirect validation, timeouts and response-size limits
+- Gemini synthesis with source evidence, strengths, risks and signals
+- Optional Bright Data Fetch API integration for four-page competitor scans (homepage, pricing, features and about)
+- Persisted competitor snapshots with exact-text pricing and feature comparisons across scans
 
-SignalForge AI is an autonomous GTM intelligence platform that continuously monitors competitors, buying signals, pricing changes, hiring trends, and market movements using AI agents powered by Bright Data infrastructure.
+## Data integrity
 
-The platform transforms live web intelligence into:
+The competitor, buying-signal, battlecard, alert and activity endpoints currently return seeded preview records. These are sample records and are not verified current market intelligence.
 
-* AI-generated battle cards
-* competitor insights
-* realtime alerts
-* buying signals
-* revenue intelligence
+The live capability in this preview is on-demand public-page research:
 
-SignalForge AI helps enterprise sales, marketing, and revenue teams make faster and smarter decisions using real-time web intelligence.
+1. A user supplies a public HTTP(S) URL.
+2. The server validates the URL, checks DNS resolution, validates redirects and limits request time and response size.
+3. Readable page text is extracted.
+4. Gemini returns structured analysis limited to the supplied page content, including evidence items.
 
----
+With Neon Postgres connected through Vercel Marketplace, successful research reports are persisted in `sf_research_reports`, and company profiles are upserted into `sf_competitors`. The Competitors page supports saved-record create, update and delete; Research Activity supports history and report deletion. Without `DATABASE_URL`, research remains available but is explicitly session-only. The current workspace has no sign-in or tenant isolation, so do not expose the Preview to untrusted users.
 
-# Features
+## Bright Data competitor scans
 
-## Competitor Monitoring
+The multi-page scan requires both `BRIGHT_DATA_API_KEY` and `BRIGHT_DATA_FETCH_DATASET_ID` in the server environment, plus `GEMINI_API_KEY` and `DATABASE_URL`. The server calls Bright Data's Fetch API synchronous `POST https://api.brightdata.com/datasets/v3/scrape?dataset_id=...&format=json` endpoint with a JSON `input` list of public URLs. It attempts the homepage, `/pricing`, `/features` and `/about` paths; unavailable pages are skipped, and the scan fails if no page can be retrieved. Each scan stores its extracted summary and source-page references in `sf_competitor_snapshots` and compares exact normalized pricing/feature strings with the prior scan. The UI labels these as observed differences, not verified business changes. Scans are user-initiated; there are no scheduled crawls.
 
-Track:
+Create or select the Bright Data Fetch API “Collect by URL” dataset and copy its dataset ID. The current implementation sends one synchronous batch of up to four URLs. Requests that exceed the synchronous response window may return a snapshot ID; background polling is not yet implemented in this Preview. Review your plan and usage before running scans: a run can make up to four successful page requests.
 
-* pricing updates
-* hiring activity
-* product launches
-* company announcements
-* market positioning
-
-## Buying Signal Detection
-
-Detect:
-
-* enterprise expansion signals
-* hiring spikes
-* funding announcements
-* product adoption trends
-* market opportunities
-
-## AI Battle Cards
-
-Generate:
-
-* strengths & weaknesses
-* positioning strategy
-* objection handling
-* GTM recommendations
-
-## Live Intelligence Feed
-
-Realtime monitoring dashboard powered by autonomous AI agents.
-
-## Enterprise Analytics
-
-Visualize:
-
-* competitor trends
-* market movement
-* opportunity scoring
-* sentiment analysis
-
----
-
-# Tech Stack
-
-## Frontend
-
-* Next.js 15
-* TypeScript
-* Tailwind CSS
-* shadcn/ui
-* Framer Motion
-* Recharts
-
-## Backend
-
-* Node.js
-* Express.js
-* Socket.IO
-* Prisma ORM
-
-## AI & Automation
-
-* OpenAI GPT-5.5
-* LangGraph
-* LangChain
-* RAG Pipelines
-
-## Database & Infrastructure
-
-* PostgreSQL
-* Supabase
-* Redis
-
-## Bright Data Integration
-
-* Bright Data SERP API
-* Bright Data Web Scraper API
-* Bright Data Web Unlocker
-* Bright Data Scraping Browser
-* Bright Data MCP Server
-
----
-
-# Architecture
-
-```bash
-Web Sources
-     ↓
-Bright Data Infrastructure
-     ↓
-AI Research Agents
-     ↓
-Signal Detection Engine
-     ↓
-Market Intelligence Analysis
-     ↓
-Battle Cards & Insights
-     ↓
-Enterprise Revenue Teams
-```
-
----
-
-# Folder Structure
-
-```bash
-signalforge-ai/
-│
-├── apps/
-│   ├── web/          # Frontend
-│   └── server/       # Backend
-│
-├── packages/
-│   ├── ui/
-│   ├── types/
-│   ├── utils/
-│   └── config/
-│
-├── prisma/
-├── docker/
-├── docs/
-└── scripts/
-```
-
----
-
-# Installation
-
-## Clone Repository
-
-```bash
-git clone https://github.com/yourusername/signalforge-ai.git
-cd signalforge-ai
-```
-
----
-
-# Install Dependencies
+## Local development
 
 ```bash
 npm install
+cp .env.example .env
+# Add GEMINI_API_KEY to .env
+npm run dev
 ```
 
----
-
-# Environment Variables
-
-Create a `.env` file:
+## Environment variables
 
 ```env
-OPENAI_API_KEY=
-BRIGHTDATA_API_KEY=
-DATABASE_URL=
-REDIS_URL=
-NEXT_PUBLIC_API_URL=
+GEMINI_API_KEY=your_gemini_api_key
+DATABASE_URL=your_neon_pooled_postgres_url
+BRIGHT_DATA_API_KEY=your_bright_data_api_key
+BRIGHT_DATA_FETCH_DATASET_ID=your_web_unlocker_zone_name
 ```
 
----
+`DATABASE_URL` is injected by the Neon Vercel Marketplace integration. Use the pooled connection string. The app initializes its two workspace tables idempotently on the first database-backed request; the matching SQL is also checked into `migrations/0001_workspace.sql`.
 
-# Run Development Server
+Keep credentials server-side. Never expose secrets through VITE_* variables or commit them to Git.
 
-## Frontend
+## Vercel preview
 
-```bash
-cd apps/web
-npm run dev
-```
+1. Import `vedsai12/SignalForgeAI` into Vercel.
+2. Use `feat/premium-saas-upgrade` for the preview branch.
+3. Add `GEMINI_API_KEY` for Preview.
+4. Install Neon Postgres from the Vercel Marketplace and connect it to the `signalforge-ai` project for Preview only. Verify that `DATABASE_URL` is available to the Preview deployment.
+5. Redeploy and test the homepage, `/api/status`, saved competitor CRUD and a public-page research run.
 
-## Backend
+## Production work still required
 
-```bash
-cd apps/server
-npm run dev
-```
+This branch is a polished preview, not a complete multi-tenant production SaaS. Before customer onboarding, complete:
+- Authentication, organization isolation and role-based authorization (saved records are currently a shared, SSO-protected Preview workspace)
+- Authorization and ownership checks before allowing public/customer access to saved data
+- Authentication, organization-level authorization and tenant isolation before customer onboarding
+- Durable scheduled jobs, queue workers and genuine event delivery
+- Durable scheduled jobs, queue workers and genuine event delivery
+- Shared-store rate limiting, audit logs, observability and monitoring
+- Automated API, browser, accessibility and responsive-layout tests
+- Production security review and data retention controls
 
----
-
-# Key Modules
-
-## AI Research Agent
-
-Collects live intelligence using Bright Data APIs.
-
-## Signal Detection Agent
-
-Identifies:
-
-* buying intent
-* competitor expansion
-* pricing movement
-* market opportunities
-
-## Analysis Agent
-
-Converts raw web data into structured business intelligence.
-
-## Battle Card Agent
-
-Generates AI-powered competitor battle cards.
-
----
-
-# Use Cases
-
-* Enterprise GTM Intelligence
-* Competitor Monitoring
-* Revenue Operations
-* Market Research
-* Buying Signal Detection
-* AI Sales Intelligence
-* Strategic Positioning
-
----
-
-# Demo Flow
-
-1. Enter competitor name
-2. AI agents collect live web intelligence
-3. Buying signals are detected
-4. Market analysis is generated
-5. Battle cards are created
-6. Insights stream in realtime
-
----
-
-# Future Roadmap
-
-* CRM Integrations
-* Slack Alerts
-* Predictive Intelligence
-* Autonomous Outreach Agents
-* Multi-Agent Collaboration
-* Enterprise Workflow Automation
-
----
-
-# Why SignalForge AI?
-
-Modern GTM teams are overwhelmed by fragmented market information and outdated intelligence workflows.
-
-SignalForge AI transforms the constantly changing web into a realtime decision engine for enterprise revenue teams.
-
----
-
-# Powered By
-
-* Bright Data
-* OpenAI
-* LangGraph
-* Next.js
-* Supabase
-
----
-
-# Team
-
-Built for the Bright Data AI Infrastructure Hackathon.
-
----
-
-# License
-
-MIT License
+The Settings page reports these missing integrations instead of simulating successful connections.
