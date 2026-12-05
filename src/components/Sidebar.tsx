@@ -27,7 +27,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onChangeTab, onExi
     <aside className={'workspace-sidebar ' + (mobileOpen ? 'sidebar-open' : '')}>
       <div className="sidebar-brand">
         <div className="brand-glyph"><Activity size={18} strokeWidth={2.4} /></div>
-        <div><div className="brand-name">SignalForge<span>AI</span></div><div className="brand-caption">INTELLIGENCE PLATFORM</div></div>
+        <div><div className="brand-name">VELTRIX</div><div className="brand-caption">INTELLIGENCE PLATFORM</div></div>
         <button className="sidebar-close icon-button" aria-label="Close navigation" onClick={onClose}><X size={17} /></button>
       </div>
       <div className="sidebar-workspace-switch">
@@ -56,7 +56,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onChangeTab, onExi
           <div className="sidebar-data-row"><span>AI research</span><b className={status?.ai?.configured ? 'text-emerald-300' : 'text-amber-300'}>{status?.ai?.configured ? 'Ready' : 'Needs key'}</b></div>
         </div>
         <div className="sidebar-profile">
-          <div className="profile-avatar">SF</div>
+          <div className="profile-avatar">VX</div>
           <div className="min-w-0 flex-1"><strong>Preview workspace</strong><span>Demo environment</span></div>
           <button className="icon-button profile-exit" title="Back to landing page" aria-label="Exit workspace" onClick={onExit}><LogOut size={15} /></button>
         </div>

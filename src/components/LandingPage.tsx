@@ -69,10 +69,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterConsole }) => {
       <div className="sf-noise" />
       <header className="sf-nav sticky top-0 z-50 border-b border-white/[0.07]">
         <div className="mx-auto flex h-[76px] max-w-[1240px] items-center justify-between px-5 lg:px-8">
-          <a href="#" className="flex items-center gap-3" aria-label="SignalForge home">
+          <a href="#" className="flex items-center gap-3" aria-label="VELTRIX home">
             <span className="sf-mark"><Activity size={19} strokeWidth={2.5} /></span>
             <span className="leading-tight">
-              <span className="block text-[16px] font-semibold tracking-[-0.04em]">signalforge<span className="text-cyan-300">.</span></span>
+              <span className="veltrix-wordmark block text-[16px] font-semibold tracking-[0.08em]">VELTRIX</span>
               <span className="mt-1 block text-[9px] font-medium uppercase tracking-[0.22em] text-slate-500">Market intelligence</span>
             </span>
           </a>
@@ -103,7 +103,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterConsole }) => {
               See the market.<br /><span className="sf-gradient-text">Move before it does.</span>
             </motion.h1>
             <motion.p initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .65, delay: .16 }} className="mx-auto mt-8 max-w-[650px] text-[16px] leading-8 text-slate-400 sm:text-[18px]">
-              SignalForge turns public web intelligence into a sharper view of your competitors, emerging buying signals and the next move for your revenue team.
+              VELTRIX turns public web intelligence into a sharper view of your competitors, emerging buying signals and the next move for your revenue team.
             </motion.p>
             <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .6, delay: .24 }} className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <button onClick={onEnterConsole} className="sf-button sf-button-large">Explore the workspace <ArrowRight size={17} /></button>
@@ -124,7 +124,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterConsole }) => {
               <div className="grid gap-0 lg:grid-cols-[1.5fr_1fr]">
                 <div className="border-b border-white/[0.07] p-5 lg:border-b-0 lg:border-r lg:p-7">
                   <div className="flex items-center justify-between"><div><div className="text-[11px] text-slate-500">Market activity</div><div className="mt-1 text-xl font-semibold tracking-tight">Signal landscape</div></div><span className="sf-chip">Illustrative preview</span></div>
-                  <div className="sf-chart mt-8"><div className="sf-chart-grid" /><svg viewBox="0 0 700 210" preserveAspectRatio="none" className="relative h-[190px] w-full"><defs><linearGradient id="sfArea" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#61e4d1" stopOpacity=".22" /><stop offset="100%" stopColor="#61e4d1" stopOpacity="0" /></linearGradient></defs><path d="M0 160 C55 150 65 120 115 130 S180 155 225 110 S290 92 335 115 S395 75 445 85 S510 45 555 68 S635 24 700 35 L700 210 L0 210Z" fill="url(#sfArea)" /><path d="M0 160 C55 150 65 120 115 130 S180 155 225 110 S290 92 335 115 S395 75 445 85 S510 45 555 68 S635 24 700 35" fill="none" stroke="#61e4d1" strokeWidth="2.5" vectorEffect="non-scaling-stroke" /></svg></div>
+                  <div className="sf-chart mt-8"><div className="sf-chart-grid" /><svg viewBox="0 0 700 210" preserveAspectRatio="none" className="relative h-[190px] w-full"><defs><linearGradient id="sfArea" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#966bc0" stopOpacity=".22" /><stop offset="100%" stopColor="#966bc0" stopOpacity="0" /></linearGradient></defs><path d="M0 160 C55 150 65 120 115 130 S180 155 225 110 S290 92 335 115 S395 75 445 85 S510 45 555 68 S635 24 700 35 L700 210 L0 210Z" fill="url(#sfArea)" /><path d="M0 160 C55 150 65 120 115 130 S180 155 225 110 S290 92 335 115 S395 75 445 85 S510 45 555 68 S635 24 700 35" fill="none" stroke="#966bc0" strokeWidth="2.5" vectorEffect="non-scaling-stroke" /></svg></div>
                   <div className="mt-5 flex justify-between text-[10px] text-slate-600"><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span><span>SUN</span></div>
                 </div>
                 <div className="p-5 lg:p-7">
@@ -154,7 +154,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterConsole }) => {
 
         <section id="research" className="px-5 py-24 lg:py-28">
           <div className="mx-auto grid max-w-[1160px] gap-12 lg:grid-cols-[.85fr_1.15fr] lg:items-start">
-            <div><div className="sf-section-kicker">LIVE RESEARCH</div><h2 className="mt-5 text-4xl font-semibold tracking-[-.055em] sm:text-5xl">Put a company on the <span className="sf-gradient-text">radar.</span></h2><p className="mt-5 max-w-[440px] text-[14px] leading-7 text-slate-400">Run a live public-page analysis. SignalForge retrieves the page, extracts its visible content and asks the AI research layer to summarize what it can substantiate.</p><div className="mt-8 space-y-3 text-[12px] text-slate-500"><div className="flex items-center gap-2"><CheckCircle2 size={15} className="text-cyan-300" /> Uses the supplied public URL</div><div className="flex items-center gap-2"><CheckCircle2 size={15} className="text-cyan-300" /> Reports source and retrieval status</div><div className="flex items-center gap-2"><CheckCircle2 size={15} className="text-cyan-300" /> No invented sample result on failure</div></div></div>
+            <div><div className="sf-section-kicker">LIVE RESEARCH</div><h2 className="mt-5 text-4xl font-semibold tracking-[-.055em] sm:text-5xl">Put a company on the <span className="sf-gradient-text">radar.</span></h2><p className="mt-5 max-w-[440px] text-[14px] leading-7 text-slate-400">Run a live public-page analysis. VELTRIX retrieves the page, extracts its visible content and asks the AI research layer to summarize what it can substantiate.</p><div className="mt-8 space-y-3 text-[12px] text-slate-500"><div className="flex items-center gap-2"><CheckCircle2 size={15} className="text-cyan-300" /> Uses the supplied public URL</div><div className="flex items-center gap-2"><CheckCircle2 size={15} className="text-cyan-300" /> Reports source and retrieval status</div><div className="flex items-center gap-2"><CheckCircle2 size={15} className="text-cyan-300" /> No invented sample result on failure</div></div></div>
             <div className="sf-research-card">
               <div className="flex items-center justify-between"><div className="flex items-center gap-2 text-[13px] font-semibold"><span className="sf-mark sf-mark-small"><Search size={13} /></span> Company intelligence scan</div><span className="sf-chip">PUBLIC WEB</span></div>
               <form onSubmit={runResearch} className="mt-7">
@@ -174,10 +174,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterConsole }) => {
           </div>
         </section>
 
-        <section className="px-5 pb-24"><div className="sf-cta mx-auto max-w-[1160px] rounded-[28px] px-7 py-14 text-center sm:px-12"><div className="sf-section-kicker">YOUR MARKET, IN FOCUS</div><h2 className="mx-auto mt-5 max-w-[720px] text-4xl font-semibold tracking-[-.06em] sm:text-5xl">Make your next move with <span className="sf-gradient-text">better intelligence.</span></h2><p className="mx-auto mt-5 max-w-[520px] text-sm leading-7 text-slate-400">Open the SignalForge workspace to explore competitor profiles, buying signals and AI-generated battle cards.</p><button onClick={onEnterConsole} className="sf-button sf-button-large mx-auto mt-8">Enter SignalForge <ArrowRight size={16} /></button></div></section>
+        <section className="px-5 pb-24"><div className="sf-cta mx-auto max-w-[1160px] rounded-[28px] px-7 py-14 text-center sm:px-12"><div className="sf-section-kicker">YOUR MARKET, IN FOCUS</div><h2 className="mx-auto mt-5 max-w-[720px] text-4xl font-semibold tracking-[-.06em] sm:text-5xl">Make your next move with <span className="sf-gradient-text">better intelligence.</span></h2><p className="mx-auto mt-5 max-w-[520px] text-sm leading-7 text-slate-400">Open the VELTRIX workspace to explore competitor profiles, buying signals and AI-generated battle cards.</p><button onClick={onEnterConsole} className="sf-button sf-button-large mx-auto mt-8">Enter VELTRIX <ArrowRight size={16} /></button></div></section>
       </main>
 
-      <footer className="border-t border-white/[0.07] px-5 py-8"><div className="mx-auto flex max-w-[1160px] flex-col items-center justify-between gap-4 text-[11px] text-slate-600 sm:flex-row"><div className="flex items-center gap-2"><span className="sf-mark sf-mark-tiny"><Activity size={11} /></span><span className="font-semibold tracking-tight text-slate-400">signalforge.</span><span>© {new Date().getFullYear()}</span></div><div className="flex items-center gap-5"><a className="hover:text-slate-300" href="https://github.com/vedsai12/SignalForgeAI" target="_blank" rel="noreferrer">GitHub repository</a><span>Built for teams that move early.</span></div></div></footer>
+      <footer className="border-t border-white/[0.07] px-5 py-8"><div className="mx-auto flex max-w-[1160px] flex-col items-center justify-between gap-4 text-[11px] text-slate-600 sm:flex-row"><div className="flex items-center gap-2"><span className="sf-mark sf-mark-tiny"><Activity size={11} /></span><span className="veltrix-wordmark font-semibold tracking-[0.08em]">VELTRIX</span><span>© {new Date().getFullYear()}</span></div><div className="flex items-center gap-5"><a className="hover:text-slate-300" href="https://github.com/vedsai12/SignalForgeAI" target="_blank" rel="noreferrer">GitHub repository</a><span>Built for teams that move early.</span></div></div></footer>
     </div>
   );
 };
