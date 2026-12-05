@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700;800;900&family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 @theme {
   --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
@@ -1133,4 +1133,34 @@ body { color-scheme:light !important; background:var(--vx-paper) !important; col
 @media (prefers-reduced-motion:reduce) {
   .vx-hero-image:after,.vx-hero-contours,.vx-hero-orbit,.vx-hero-data,.vx-scroll-cue svg,.vx-auth-sweep,.vx-auth-pulse-one,.vx-auth-pulse-two { animation:none !important; }
   .vx-site *, .vx-auth *, .workspace-shell * { scroll-behavior:auto !important; transition-duration:.01ms !important; }
+}
+
+
+/* Additional movement inside the signed-in workspace */
+@keyframes vxWorkspaceEnter {
+  from { opacity:0; transform:translate3d(0,16px,0); filter:blur(3px); }
+  to { opacity:1; transform:translate3d(0,0,0); filter:blur(0); }
+}
+.workspace-shell .page-heading { animation:vxWorkspaceEnter .55s cubic-bezier(.2,.75,.25,1) both; }
+.workspace-shell .metric-card { animation:vxWorkspaceEnter .55s cubic-bezier(.2,.75,.25,1) both; }
+.workspace-shell .metric-card:nth-child(2) { animation-delay:.06s; }
+.workspace-shell .metric-card:nth-child(3) { animation-delay:.12s; }
+.workspace-shell .metric-card:nth-child(4) { animation-delay:.18s; }
+.workspace-shell .surface-panel { animation:vxWorkspaceEnter .62s cubic-bezier(.2,.75,.25,1) both; }
+.workspace-shell .dashboard-grid .surface-panel:nth-child(2) { animation-delay:.08s; }
+.workspace-shell .dashboard-grid .surface-panel:nth-child(3) { animation-delay:.14s; }
+.workspace-shell .quick-actions button { transition:transform .24s,border-color .24s,background .24s,color .24s !important; }
+.workspace-shell .quick-actions button:hover { transform:translateY(-3px); }
+.workspace-shell .activity-row,.workspace-shell .signal-item,.workspace-shell .integration-row,.workspace-shell .competitor-list-item,.workspace-shell .battlecard-list-item {
+  transition:background .2s,border-color .2s,transform .2s !important;
+}
+.workspace-shell .activity-row:hover,.workspace-shell .signal-item:hover,.workspace-shell .integration-row:hover {
+  background:rgba(0,0,0,.025) !important;
+}
+.vx-workspace-tabs button:before {
+  content:""; position:absolute; left:50%; right:50%; bottom:-1px; height:1px; background:#777; transition:left .22s,right .22s;
+}
+.vx-workspace-tabs button:hover:before { left:10px; right:10px; }
+@media (prefers-reduced-motion:reduce) {
+  .workspace-shell .page-heading,.workspace-shell .metric-card,.workspace-shell .surface-panel { animation:none !important; }
 }
