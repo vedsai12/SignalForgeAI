@@ -2331,3 +2331,44 @@ body { color-scheme:light !important; background:var(--vx-paper) !important; col
 @media (prefers-reduced-motion:reduce) {
   .vx-stage-close,.vx-stage-drawer-bottom button { transition:none !important; }
 }
+
+
+/* Connected-intelligence cards: second drawer, with its own orbital / signal-sweep motion */
+.vx-pillar-overlay{position:fixed;inset:0;z-index:1210;display:flex;justify-content:flex-end;background:rgba(1,4,5,.74);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.vx-pillar-drawer{position:relative;isolation:isolate;display:flex;flex-direction:column;width:min(690px,94vw);height:100%;overflow-y:auto;overflow-x:hidden;color:#f4f6f5;background:radial-gradient(ellipse at 50% 0%,rgba(111,146,150,.17),transparent 45%),linear-gradient(155deg,#12191a 0%,#0b1011 55%,#070a0b 100%);border-left:1px solid rgba(226,239,238,.24);box-shadow:-36px 0 110px rgba(0,0,0,.62)}
+.vx-pillar-atmosphere{position:absolute;z-index:-1;inset:0;overflow:hidden;pointer-events:none;background:radial-gradient(circle at 50% 32%,rgba(132,171,171,.08),transparent 38%),linear-gradient(120deg,transparent 25%,rgba(210,231,228,.025) 50%,transparent 72%)}
+.vx-pillar-atmosphere:before,.vx-pillar-atmosphere:after{content:"";position:absolute;inset:-20%;border-radius:50%;border:1px solid rgba(218,235,232,.13);transform:rotate(-22deg) scaleX(.7);animation:vxPillarDrift 17s ease-in-out infinite alternate}
+.vx-pillar-atmosphere:after{inset:10% -35% -12% 8%;border-style:dashed;border-color:rgba(218,235,232,.11);transform:rotate(27deg) scaleY(.55);animation-duration:23s;animation-direction:alternate-reverse}
+.vx-pillar-orbit{position:absolute;left:50%;top:28%;width:470px;height:190px;margin-left:-235px;margin-top:-95px;border:1px solid rgba(220,239,235,.18);border-radius:50%;transform-style:preserve-3d}
+.vx-pillar-orbit:before,.vx-pillar-orbit:after{content:"";position:absolute;width:7px;height:7px;border-radius:50%;background:#e8f2ef;box-shadow:0 0 18px rgba(211,241,234,.8);top:50%;left:-4px}
+.vx-pillar-orbit:after{left:auto;right:-4px;top:20%;width:4px;height:4px;opacity:.7}
+.vx-pillar-orbit-b{width:360px;height:290px;margin-left:-180px;margin-top:-145px;border-color:rgba(220,239,235,.11);transform:rotate(54deg)}
+.vx-pillar-orbit-b:before{left:50%;top:-4px;width:5px;height:5px}
+.vx-pillar-beam{position:absolute;left:-10%;right:-10%;top:0;height:1px;background:linear-gradient(90deg,transparent,rgba(223,245,239,.65),transparent);box-shadow:0 0 18px rgba(188,229,218,.28);transform:rotate(-19deg)}
+.vx-pillar-atmosphere>i{position:absolute;width:3px;height:3px;border-radius:50%;background:#dce9e6;box-shadow:0 0 12px rgba(218,242,234,.7)}
+.vx-pillar-top,.vx-pillar-index,.vx-pillar-content{position:relative;z-index:1}
+.vx-pillar-top{display:flex;align-items:center;justify-content:space-between;padding:25px 38px;border-bottom:1px solid rgba(225,239,237,.16)}
+.vx-pillar-top>span,.vx-pillar-index,.vx-pillar-bottom>span,.vx-pillar-output>span{font-family:var(--vx-mono);font-size:9px;letter-spacing:.16em;color:#9eacad}
+.vx-pillar-index{display:flex;align-items:center;gap:14px;padding:29px 42px 0}
+.vx-pillar-index>span:first-child{font-family:var(--vx-display);font-size:31px;letter-spacing:-.08em;color:#fff}
+.vx-pillar-index i{width:58px;height:1px;background:rgba(230,241,239,.5)}
+.vx-pillar-index b{margin-left:auto;font-weight:400;color:#7f8d8d}
+.vx-pillar-content{padding:52px 48px 38px}
+.vx-pillar-content h2{margin:0 0 22px!important;color:#f4f6f4!important;font-family:var(--vx-display)!important;font-size:clamp(46px,5.8vw,72px)!important;font-weight:650!important;letter-spacing:-.09em!important;line-height:.94!important;max-width:550px}
+.vx-pillar-lead{max-width:520px;margin:0 0 17px!important;color:#e0e9e6!important;font-size:19px!important;line-height:1.55!important;letter-spacing:-.025em}
+.vx-pillar-description{max-width:510px;margin:0!important;color:#aab8b7!important;font-size:14px!important;line-height:1.9!important}
+.vx-pillar-detail-list{margin-top:38px;border-top:1px solid rgba(225,239,237,.2)}
+.vx-pillar-detail-list>div{display:grid;grid-template-columns:34px 1fr 18px;align-items:start;gap:15px;padding:21px 0;border-bottom:1px solid rgba(225,239,237,.15)}
+.vx-pillar-detail-list>div>span{padding-top:3px;color:#819392;font-family:var(--vx-mono);font-size:9px}
+.vx-pillar-detail-list b{display:block;margin-bottom:7px;color:#f0f5f2;font-size:15px;font-weight:600}
+.vx-pillar-detail-list p{margin:0!important;color:#aebcba!important;font-size:12px!important;line-height:1.7!important}
+.vx-pillar-detail-list svg{color:#d0dfdc}
+.vx-pillar-output{margin-top:27px;padding:21px 22px;border:1px solid rgba(222,239,235,.22);background:linear-gradient(115deg,rgba(195,226,218,.09),rgba(255,255,255,.018))}
+.vx-pillar-output>span{display:block;margin-bottom:11px}
+.vx-pillar-output p{margin:0!important;color:#e1eae7!important;font-size:14px!important;line-height:1.75!important}
+.vx-pillar-bottom{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-top:30px;padding-top:22px;border-top:1px solid rgba(225,239,237,.16)}
+.vx-pillar-bottom button{display:flex;align-items:center;gap:12px;padding:12px 16px;border:1px solid rgba(229,241,237,.55);color:#0d1414;background:#e8f0ed;font-size:12px;font-weight:650;cursor:pointer;transition:transform .25s,background .25s}
+.vx-pillar-bottom button:hover{transform:translateY(-3px);background:#fff}
+@keyframes vxPillarDrift{0%{transform:rotate(-22deg) scaleX(.7) translate3d(-2%,0,0)}100%{transform:rotate(-12deg) scaleX(.78) translate3d(3%,4%,0)}}
+@media(max-width:760px){.vx-pillar-drawer{width:100%;border-left:0}.vx-pillar-top{padding:20px 22px}.vx-pillar-index{padding:24px 24px 0}.vx-pillar-content{padding:38px 24px 30px}.vx-pillar-content h2{font-size:49px!important}.vx-pillar-lead{font-size:17px!important}.vx-pillar-bottom{align-items:flex-start;flex-direction:column}.vx-pillar-orbit{width:340px;margin-left:-170px}.vx-pillar-orbit-b{width:270px;margin-left:-135px}}
+@media(prefers-reduced-motion:reduce){.vx-pillar-atmosphere:before,.vx-pillar-atmosphere:after{animation:none}.vx-pillar-bottom button{transition:none}}
