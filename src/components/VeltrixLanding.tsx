@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useScroll, useSpring, useTransform } from 'motion/react';
 import { Activity, ArrowDown, ArrowRight, ArrowUpRight, Radar, Scan, Network, ChartNoAxesCombined, ShieldCheck, Globe2 } from 'lucide-react';
 
@@ -67,6 +67,14 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => {
   const heroParallax = useTransform(scrollYProgress, [0, 0.22], [0, 118]);
   const heroScale = useTransform(scrollYProgress, [0, 0.22], [1, 1.075]);
   const [activeStage, setActiveStage] = useState<number | null>(null);
+  useEffect(() => {
+    if (activeStage === null) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setActiveStage(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeStage]);
   return (
   <>
     <motion.div className="vx-site-progress" style={{ scaleX: progressScale }} />
