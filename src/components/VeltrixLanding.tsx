@@ -1,5 +1,5 @@
-import React from 'react';
-import { motion, useScroll, useSpring, useTransform } from 'motion/react';
+import React, { useState } from 'react';
+import { AnimatePresence, motion, useScroll, useSpring, useTransform } from 'motion/react';
 import { Activity, ArrowDown, ArrowRight, ArrowUpRight, Radar, Scan, Network, ChartNoAxesCombined, ShieldCheck, Globe2 } from 'lucide-react';
 
 interface VeltrixLandingProps {
@@ -10,6 +10,49 @@ const stages = [
   { n: '00', verb: 'Observe', title: 'Find the signal', copy: 'Monitor the public moves that reveal where a market is heading: product changes, positioning, pricing and momentum.' },
   { n: '01', verb: 'Connect', title: 'Understand the movement', copy: 'Bring fragmented evidence together to see what changed, what connects and what deserves attention.' },
   { n: '02', verb: 'Decide', title: 'Move with context', copy: 'Turn verified observations into clear priorities, sharper strategy and confident go-to-market action.' }
+];
+
+
+const stageDetails = [
+  {
+    eyebrow: 'FIELD INTELLIGENCE / 00',
+    title: 'Find the signal.',
+    lead: 'Start with the changes that are visible in the market — before they become obvious to everyone else.',
+    description: 'VELTRIX keeps a structured watch on public-facing market activity so teams can spot meaningful shifts without manually checking every competitor touchpoint.',
+    points: [
+      ['Product & feature changes', 'Notice when capabilities, pages or product narratives change.'],
+      ['Positioning & messaging', 'Catch new category language, claims and audience shifts.'],
+      ['Pricing & commercial moves', 'Track changes to plans, packaging and public offers.']
+    ],
+    output: 'A focused stream of observable market events — with the source and context attached.',
+    tag: 'OBSERVATION / SOURCE FIRST'
+  },
+  {
+    eyebrow: 'EVIDENCE GRAPH / 01',
+    title: 'Understand the movement.',
+    lead: 'A single change is a clue. Connected changes reveal the direction of travel.',
+    description: 'Bring separate observations into one evidence trail. Compare what a company says with what it ships, prices and prioritizes.',
+    points: [
+      ['Connect related events', 'Group product, pricing and positioning changes into a coherent timeline.'],
+      ['Compare the evidence', 'See what is new, what is repeated and what has materially shifted.'],
+      ['Keep the source visible', 'Preserve links and observations so the reasoning can be reviewed.']
+    ],
+    output: 'A connected view of the movement — not a pile of disconnected alerts.',
+    tag: 'CONTEXT / EVIDENCE LED'
+  },
+  {
+    eyebrow: 'DECISION SUPPORT / 02',
+    title: 'Move with context.',
+    lead: 'Turn verified observations into a clear next step for your go-to-market team.',
+    description: 'Prioritize what deserves attention, understand the likely implications and give your team a stronger starting point for its next move.',
+    points: [
+      ['Prioritize what matters', 'Separate high-impact changes from background market noise.'],
+      ['Shape the response', 'Translate evidence into sharper positioning and competitive strategy.'],
+      ['Align the team', 'Bring the context behind a decision into one shared workspace.']
+    ],
+    output: 'A more deliberate go-to-market move, grounded in evidence your team can revisit.',
+    tag: 'ACTION / STRATEGIC CLARITY'
+  }
 ];
 
 const pillars = [
@@ -23,6 +66,7 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => {
   const progressScale = useSpring(scrollYProgress, { stiffness: 95, damping: 28, restDelta: 0.001 });
   const heroParallax = useTransform(scrollYProgress, [0, 0.22], [0, 118]);
   const heroScale = useTransform(scrollYProgress, [0, 0.22], [1, 1.075]);
+  const [activeStage, setActiveStage] = useState<number | null>(null);
   return (
   <>
     <motion.div className="vx-site-progress" style={{ scaleX: progressScale }} />
@@ -169,13 +213,39 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => {
         <div className="vx-capabilities">
           {stages.map((item,index) => (
             <motion.article className="vx-capability" key={item.n} initial={{opacity:0,y:30}} whileInView={{opacity:1,y:0}} viewport={{once:true,amount:.24}} transition={{duration:.65,delay:index*.12}}>
-              <div className="vx-capability-top"><span>{item.n} / {item.verb.toUpperCase()}</span><motion.button type="button" className="vx-card-arrow" aria-label={item.verb + ' — explore'} onClick={() => index === 2 ? onLogin() : document.getElementById(index === 0 ? 'platform' : 'thesis')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} whileHover={{x:4,y:-4,scale:1.12}} whileTap={{scale:.92}}><ArrowUpRight size={19}/></motion.button></div>
+              <div className="vx-capability-top"><span>{item.n} / {item.verb.toUpperCase()}</span><motion.button type="button" className="vx-card-arrow" aria-label={'Open details for ' + item.verb} onClick={() => setActiveStage(index)} whileHover={{x:4,y:-4,scale:1.12}} whileTap={{scale:.92}}><ArrowUpRight size={19}/></motion.button></div>
               <h3>{item.title}</h3>
               <p>{item.copy}</p>
               <div className="vx-capability-rule" />
             </motion.article>
           ))}
         </div>
+        <AnimatePresence>
+          {activeStage !== null && (
+            <motion.div className="vx-stage-overlay" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} onMouseDown={(event) => { if(event.target === event.currentTarget) setActiveStage(null); }}>
+              <motion.aside className="vx-stage-drawer" role="dialog" aria-modal="true" aria-labelledby="vx-stage-title" initial={{x:'105%',opacity:.6}} animate={{x:0,opacity:1}} exit={{x:'105%',opacity:.6}} transition={{type:'spring',stiffness:270,damping:30}}>
+                <div className="vx-stage-drawer-top">
+                  <span>VELTRIX / PROCESS NOTE</span>
+                  <button type="button" className="vx-stage-close" aria-label="Close details" onClick={() => setActiveStage(null)}>×</button>
+                </div>
+                <div className="vx-stage-drawer-index"><span>{stages[activeStage].n}</span><i/><span>03 / 03</span></div>
+                <div className="vx-stage-drawer-content">
+                  <motion.span className="vx-stage-eyebrow" key={'eyebrow-'+activeStage} initial={{opacity:0,y:10}} animate={{opacity:1,y:0}}>{stageDetails[activeStage].eyebrow}</motion.span>
+                  <motion.h2 id="vx-stage-title" key={'title-'+activeStage} initial={{opacity:0,y:22,filter:'blur(6px)'}} animate={{opacity:1,y:0,filter:'blur(0px)'}} transition={{duration:.55,ease:[.22,1,.36,1]}}>{stageDetails[activeStage].title}</motion.h2>
+                  <motion.p className="vx-stage-lead" key={'lead-'+activeStage} initial={{opacity:0,y:14}} animate={{opacity:1,y:0}} transition={{delay:.08}}>{stageDetails[activeStage].lead}</motion.p>
+                  <p className="vx-stage-description">{stageDetails[activeStage].description}</p>
+                  <div className="vx-stage-detail-list">
+                    {stageDetails[activeStage].points.map((point,i)=><motion.div key={point[0]} initial={{opacity:0,x:20}} animate={{opacity:1,x:0}} transition={{delay:.12+i*.09,duration:.45}}>
+                      <span>0{i+1}</span><div><b>{point[0]}</b><p>{point[1]}</p></div><ArrowUpRight size={16}/>
+                    </motion.div>)}
+                  </div>
+                  <div className="vx-stage-output"><span>THE OUTPUT</span><p>{stageDetails[activeStage].output}</p></div>
+                  <div className="vx-stage-drawer-bottom"><span>{stageDetails[activeStage].tag}</span><button type="button" onClick={() => {setActiveStage(null); if(activeStage===2) onLogin(); else document.getElementById(activeStage===0?'platform':'thesis')?.scrollIntoView({behavior:'smooth',block:'start'});}}>Continue <ArrowRight size={15}/></button></div>
+                </div>
+              </motion.aside>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </section>
 
       <section className="vx-platform" id="platform">
