@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Activity, ArrowLeft, ArrowRight, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowRight, ArrowUpRight, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck } from 'lucide-react';
 
 export interface AuthUser {
   id: string;
@@ -52,44 +52,76 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthenticated, onBack }) =
     <div className="vx-auth">
       <section className="vx-auth-story">
         <div className="vx-auth-story-top">
-          <a className="vx-auth-brand" href="#" onClick={event => { event.preventDefault(); onBack(); }}><span><Activity size={18} /></span> VELTRIX</a>
-          <button className="vx-auth-back" onClick={onBack}><ArrowLeft size={15} /> Back to VELTRIX</button>
+          <a className="vx-auth-brand" href="#" onClick={event => { event.preventDefault(); onBack(); }}>
+            <span><Activity size={17}/></span> VELTRIX
+          </a>
+          <button className="vx-auth-back" onClick={onBack}><ArrowLeft size={14}/> Back to site</button>
         </div>
+
         <div className="vx-auth-story-main">
-          <span className="vx-auth-kicker">MARKET INTELLIGENCE SYSTEM</span>
-          <h1>Clarity for<br />what comes<br /><em>next.</em></h1>
-          <p>Understand the signals. Connect the movement. Make your next decision with context.</p>
+          <span className="vx-auth-kicker"><i/> PRIVATE WORKSPACE / ACCESS PORTAL</span>
+          <motion.h1 initial={{opacity:0,y:24}} animate={{opacity:1,y:0}} transition={{duration:.7}}>
+            The next move<br/>starts with<br/><em>knowing.</em>
+          </motion.h1>
+          <motion.p initial={{opacity:0,y:16}} animate={{opacity:1,y:0}} transition={{duration:.6,delay:.14}}>
+            Your competitive landscape, research history and market signals—brought into one focused workspace.
+          </motion.p>
         </div>
-        <div className="vx-auth-graphic">
-          <span className="vx-auth-ring vx-auth-ring-one" />
-          <span className="vx-auth-ring vx-auth-ring-two" />
-          <span className="vx-auth-ring vx-auth-ring-three" />
-          <span className="vx-auth-graphic-core"><Activity size={26} /></span>
+
+        <div className="vx-auth-visual" aria-hidden="true">
+          <div className="vx-auth-visual-cross vx-auth-cross-a"/>
+          <div className="vx-auth-visual-cross vx-auth-cross-b"/>
+          <div className="vx-auth-visual-ring vx-auth-ring-one"/>
+          <div className="vx-auth-visual-ring vx-auth-ring-two"/>
+          <div className="vx-auth-visual-ring vx-auth-ring-three"/>
+          <motion.div className="vx-auth-sweep" animate={{rotate:360}} transition={{duration:34,repeat:Infinity,ease:"linear"}}/>
+          <motion.span className="vx-auth-pulse vx-auth-pulse-one" animate={{scale:[.8,1.4,.8],opacity:[.35,1,.35]}} transition={{duration:2.8,repeat:Infinity}}/>
+          <motion.span className="vx-auth-pulse vx-auth-pulse-two" animate={{scale:[.8,1.4,.8],opacity:[.25,.9,.25]}} transition={{duration:3.4,repeat:Infinity,delay:1}}/>
+          <div className="vx-auth-visual-label"><small>FIELD / 001</small><b>Signal detected</b><span>Market movement observed</span></div>
+          <div className="vx-auth-visual-coordinate">V / INTELLIGENCE SYSTEMS</div>
         </div>
-        <div className="vx-auth-story-foot"><ShieldCheck size={14} /> PRIVATE SESSION · SECURE PASSWORD HASHING</div>
+
+        <div className="vx-auth-story-foot"><ShieldCheck size={14}/> PRIVATE SESSION <i/> ENCRYPTED CREDENTIALS</div>
       </section>
+
       <section className="vx-auth-panel">
         <div className="vx-auth-panel-head">
-          <span className="vx-auth-panel-kicker">VELTRIX WORKSPACE</span>
-          <div className="vx-auth-switch"><button className={mode === 'login' ? 'active' : ''} onClick={() => { setMode('login'); setError(''); }}>Sign in</button><button className={mode === 'register' ? 'active' : ''} onClick={() => { setMode('register'); setError(''); }}>Create account</button></div>
-        </div>
-        <motion.div key={mode} className="vx-auth-form-wrap" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .25 }}>
-          <div className="vx-auth-form-heading">
-            <span className="vx-auth-panel-kicker">{mode === 'login' ? 'YOUR INTELLIGENCE DESK' : 'START WITH VELTRIX'}</span>
-            <h2>{mode === 'login' ? 'Welcome back.' : 'Create your account.'}</h2>
-            <p>{mode === 'login' ? 'Sign in to return to your market view.' : 'Set up your access to the VELTRIX preview workspace.'}</p>
+          <span className="vx-auth-panel-kicker">VELTRIX / WORKSPACE ACCESS</span>
+          <div className="vx-auth-switch">
+            <button className={mode === 'login' ? 'active' : ''} onClick={() => { setMode('login'); setError(''); }}>Sign in</button>
+            <button className={mode === 'register' ? 'active' : ''} onClick={() => { setMode('register'); setError(''); }}>Create account</button>
           </div>
+        </div>
+
+        <motion.div key={mode} className="vx-auth-form-wrap" initial={{opacity:0,y:14}} animate={{opacity:1,y:0}} transition={{duration:.32}}>
+          <div className="vx-auth-form-heading">
+            <span className="vx-auth-panel-kicker">{mode === 'login' ? 'RETURN TO YOUR DESK' : 'CREATE YOUR ACCESS'}</span>
+            <h2>{mode === 'login' ? 'Welcome back.' : 'Start with VELTRIX.'}</h2>
+            <p>{mode === 'login' ? 'Enter your credentials to continue.' : 'Create an account to enter the preview workspace.'}</p>
+          </div>
+
           <form className="vx-auth-form" onSubmit={submit}>
-            {mode === 'register' ? <label><span>FULL NAME</span><div className="vx-auth-input"><input value={fullName} onChange={event => setFullName(event.target.value)} autoComplete="name" placeholder="Your name" minLength={2} maxLength={100} required /><Activity size={16} /></div></label> : null}
-            <label><span>EMAIL ADDRESS</span><div className="vx-auth-input"><Mail size={16} /><input type="email" value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" placeholder="you@company.com" maxLength={254} required /></div></label>
-            <label><span>PASSWORD</span><div className="vx-auth-input"><LockKeyhole size={16} /><input type={showPassword ? 'text' : 'password'} value={password} onChange={event => setPassword(event.target.value)} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder={mode === 'login' ? 'Enter your password' : 'At least 10 characters'} minLength={mode === 'login' ? 1 : 10} maxLength={128} required /><button type="button" className="vx-auth-eye" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword(value => !value)}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></div></label>
-            {mode === 'register' ? <label><span>CONFIRM PASSWORD</span><div className="vx-auth-input"><LockKeyhole size={16} /><input type="password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} autoComplete="new-password" placeholder="Re-enter your password" minLength={10} maxLength={128} required /></div></label> : null}
+            {mode === 'register' ? (
+              <label><span>FULL NAME</span><div className="vx-auth-input"><input value={fullName} onChange={event => setFullName(event.target.value)} autoComplete="name" placeholder="Your name" minLength={2} maxLength={100} required/><Activity size={15}/></div></label>
+            ) : null}
+            <label><span>EMAIL ADDRESS</span><div className="vx-auth-input"><Mail size={15}/><input type="email" value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" placeholder="you@company.com" maxLength={254} required/></div></label>
+            <label><span>PASSWORD</span><div className="vx-auth-input"><LockKeyhole size={15}/><input type={showPassword ? 'text' : 'password'} value={password} onChange={event => setPassword(event.target.value)} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder={mode === 'login' ? 'Enter your password' : 'At least 10 characters'} minLength={mode === 'login' ? 1 : 10} maxLength={128} required/><button type="button" className="vx-auth-eye" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword(value => !value)}>{showPassword ? <EyeOff size={15}/> : <Eye size={15}/>}</button></div></label>
+            {mode === 'register' ? (
+              <label><span>CONFIRM PASSWORD</span><div className="vx-auth-input"><LockKeyhole size={15}/><input type="password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} autoComplete="new-password" placeholder="Re-enter your password" minLength={10} maxLength={128} required/></div></label>
+            ) : null}
             {error ? <div className="vx-auth-error" role="alert">{error}</div> : null}
-            <button className="vx-auth-submit" type="submit" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in to workspace' : 'Create account'} <ArrowRight size={16} /></button>
+            <button className="vx-auth-submit" type="submit" disabled={busy}>
+              {busy ? 'Please wait…' : mode === 'login' ? 'Continue to workspace' : 'Create account'}
+              <ArrowUpRight size={15}/>
+            </button>
           </form>
-          <div className="vx-auth-switch-copy">{mode === 'login' ? <>New to VELTRIX? <button onClick={() => { setMode('register'); setError(''); }}>Create an account <ArrowRight size={13} /></button></> : <>Already have access? <button onClick={() => { setMode('login'); setError(''); }}>Sign in <ArrowRight size={13} /></button></>}</div>
+
+          <div className="vx-auth-switch-copy">
+            {mode === 'login' ? <>New to VELTRIX? <button onClick={() => { setMode('register'); setError(''); }}>Create an account <ArrowRight size={13}/></button></> : <>Already have access? <button onClick={() => { setMode('login'); setError(''); }}>Sign in <ArrowRight size={13}/></button></>}
+          </div>
         </motion.div>
-        <div className="vx-auth-panel-foot"><span>VELTRIX · PREVIEW ACCESS</span><span>YOUR MARKET. IN FOCUS.</span></div>
+
+        <div className="vx-auth-panel-foot"><span>VELTRIX / PREVIEW ACCESS</span><span>YOUR MARKET. IN FOCUS.</span></div>
       </section>
     </div>
   );
