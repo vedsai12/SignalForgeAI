@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { Activity, Command, LayoutDashboard, Users, Zap, Layers3, Radio, Settings, RefreshCw, Search, ArrowRight, Database, LogOut, ArrowUpRight } from 'lucide-react';
 import { SignalProvider, useSignal } from './context/SignalContext';
 import { AuthPage, AuthUser } from './components/AuthPage';
@@ -60,6 +60,7 @@ function ConsoleLayout({ user, onLogout }: { user: AuthUser; onLogout: () => voi
 
   return (
     <div className="workspace-shell">
+      <motion.div className="vx-workspace-ambient" aria-hidden="true" animate={{opacity:[.45,.8,.45],scale:[1,1.08,1]}} transition={{duration:16,repeat:Infinity,ease:"easeInOut"}} />
       <header className="vx-workspace-nav">
         <a className="vx-brand" href="#" onClick={event => { event.preventDefault(); setCurrentTab('dashboard'); }} aria-label="VELTRIX workspace">
           <span className="vx-brand-mark"><Activity size={18} /></span><span>VELTRIX</span>
@@ -68,6 +69,7 @@ function ConsoleLayout({ user, onLogout }: { user: AuthUser; onLogout: () => voi
         <nav className="vx-workspace-tabs" aria-label="Workspace navigation">
           {tabs.map(tab => <button key={tab.id} className={currentTab === tab.id ? 'active' : ''} onClick={() => setCurrentTab(tab.id)}>
             {tab.icon}<span>{tab.shortLabel}</span>
+            {currentTab === tab.id ? <motion.i className="vx-tab-indicator" layoutId="vx-workspace-tab-indicator" transition={{type:"spring",stiffness:440,damping:34}} /> : null}
           </button>)}
         </nav>
         <div className="vx-workspace-user">
@@ -93,6 +95,7 @@ function ConsoleLayout({ user, onLogout }: { user: AuthUser; onLogout: () => voi
           </div>
         </header>
         <div className="workspace-content">
+          <motion.div className="vx-workspace-section-marker" key={currentTab} initial={{scaleX:0,opacity:0}} animate={{scaleX:1,opacity:1}} transition={{duration:.55,ease:[.22,1,.36,1]}} />
           {!apiHealthy ? <div className="inline-warning">Workspace API is unavailable. Refresh to retry; previously loaded records remain visible.</div> : null}
           <AnimatePresence mode="wait">
             <motion.div key={currentTab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }} transition={{ duration: 0.24 }}>
@@ -182,8 +185,21 @@ export default function App() {
     window.location.hash = '';
   };
 
-  if (viewMode === 'loading') return <div className="vx-loading"><span className="vx-loading-mark"><Activity size={20} /></span><span>VELTRIX</span><i /></div>;
-  if (viewMode === 'login') return <AuthPage onAuthenticated={authenticated} onBack={backToLanding} />;
-  if (viewMode === 'console' && authUser) return <SignalProvider><ConsoleLayout user={authUser} onLogout={logout} /></SignalProvider>;
-  return <VeltrixLanding onLogin={openLogin} />;
+  const currentView = viewMode === 'loading'
+    ? <div className="vx-loading"><motion.span className="vx-loading-mark" animate={{rotate:[0,90,180,270,360]}} transition={{duration:12,repeat:Infinity,ease:"linear"}}><Activity size={20} /></motion.span><span>VELTRIX</span><i /></div>
+    : viewMode === 'login'
+      ? <AuthPage onAuthenticated={authenticated} onBack={backToLanding} />
+      : viewMode === 'console' && authUser
+        ? <SignalProvider><ConsoleLayout user={authUser} onLogout={logout} /></SignalProvider>
+        : <VeltrixLanding onLogin={openLogin} />;
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div key={viewMode} className="vx-app-view" initial={{opacity:0,y:13,filter:"blur(5px)"}} animate={{opacity:1,y:0,filter:"blur(0px)"}} exit={{opacity:0,y:-9,filter:"blur(4px)"}} transition={{duration:.42,ease:[.22,1,.36,1]}}>
+          {currentView}
+        </motion.div>
+      </AnimatePresence>
+    </MotionConfig>
+  );
 }
