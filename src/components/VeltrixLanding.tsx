@@ -61,7 +61,7 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => (
           <div className="vx-hero-orbit"><span /><span /><span /></div>
           <div className="vx-hero-data vx-data-one"><small>FIELD NOTE / 001</small><b>Positioning shift</b><span>New category language detected</span></div>
           <div className="vx-hero-data vx-data-two"><small>FIELD NOTE / 014</small><b>Product movement</b><span>Capability expansion observed</span></div>
-          <div className="vx-hero-coordinate">MARKET FIELD&nbsp;&nbsp; / &nbsp;&nbsp;LIVE VIEW<br/><span>37° 46' 49.7" N&nbsp;&nbsp; · &nbsp;&nbsp;122° 25' 09.7" W</span></div>
+          <div className="vx-hero-coordinate">MARKET INTELLIGENCE&nbsp;&nbsp; / &nbsp;&nbsp;GLOBAL VIEW<br/><span>COMPETITIVE LANDSCAPE&nbsp;&nbsp; · &nbsp;&nbsp;PUBLIC SIGNALS</span></div>
           <div className="vx-hero-image-index">V / 01</div>
         </div>
 
