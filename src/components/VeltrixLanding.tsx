@@ -56,6 +56,48 @@ const stageDetails = [
   }
 ];
 
+const pillarDetails = [
+  {
+    eyebrow: 'LANDSCAPE INTELLIGENCE / 01',
+    title: 'See the whole field.',
+    lead: 'A useful signal starts with knowing what is happening around it.',
+    description: 'VELTRIX brings competitor activity into one considered view, helping teams move beyond scattered tabs, disconnected updates and fragmented research.',
+    points: [
+      ['A living competitor view', 'Keep important companies, products and market categories in one place.'],
+      ['Changes worth noticing', 'Surface product launches, website updates, pricing shifts and new messaging.'],
+      ['A clearer market map', 'Understand where activity is clustering and which players are changing direction.']
+    ],
+    output: 'A more complete view of the competitive landscape, ready for closer inspection.',
+    tag: 'LANDSCAPE / CONTINUOUS VISIBILITY'
+  },
+  {
+    eyebrow: 'CONNECTED EVIDENCE / 02',
+    title: 'Follow the thread.',
+    lead: 'The meaning is rarely in one update. It emerges in the connections.',
+    description: 'VELTRIX helps connect public statements, product decisions and market activity into a traceable story, so teams can understand not only what changed but how the pieces relate.',
+    points: [
+      ['Link related observations', 'Bring separate updates together around a company, product or strategic theme.'],
+      ['Trace the timeline', 'See how positioning, product and commercial decisions evolve over time.'],
+      ['Keep evidence attached', 'Retain the source context behind each observation for review and discussion.']
+    ],
+    output: 'An evidence trail that turns isolated updates into a story your team can follow.',
+    tag: 'EVIDENCE / CONNECTED CONTEXT'
+  },
+  {
+    eyebrow: 'STRATEGIC CLARITY / 03',
+    title: 'Choose the move.',
+    lead: 'Give important changes the attention they deserve — and let the noise pass.',
+    description: 'VELTRIX gives teams a structured starting point for evaluating market movement, prioritizing what matters and shaping a response with the evidence in view.',
+    points: [
+      ['Separate signal from noise', 'Focus attention on changes with meaningful competitive implications.'],
+      ['Understand the implication', 'Consider what a shift may mean for positioning, timing and go-to-market priorities.'],
+      ['Move as one team', 'Share the context behind a decision so everyone starts from the same picture.']
+    ],
+    output: 'A deliberate next step, supported by market context rather than guesswork.',
+    tag: 'DECISION / INTENTIONAL ACTION'
+  }
+];
+
 const pillars = [
   { n: '01', icon: Radar, title: 'A wider field of view', copy: 'Keep your competitive landscape visible without living in a hundred open tabs.' },
   { n: '02', icon: Network, title: 'Evidence with a thread', copy: 'Follow the connection between a company’s words, product decisions and market activity.' },
@@ -68,14 +110,15 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => {
   const heroParallax = useTransform(scrollYProgress, [0, 0.22], [0, 118]);
   const heroScale = useTransform(scrollYProgress, [0, 0.22], [1, 1.075]);
   const [activeStage, setActiveStage] = useState<number | null>(null);
+  const [activePillar, setActivePillar] = useState<number | null>(null);
   useEffect(() => {
-    if (activeStage === null) return;
+    if (activeStage === null && activePillar === null) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setActiveStage(null);
+      if (event.key === 'Escape') { setActiveStage(null); setActivePillar(null); }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeStage]);
+  }, [activeStage, activePillar]);
   return (
   <>
     <motion.div className="vx-site-progress" style={{ scaleX: progressScale }} />
@@ -384,11 +427,43 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => {
         <motion.h2 initial={{opacity:0,y:38,filter:"blur(8px)"}} whileInView={{opacity:1,y:0,filter:"blur(0px)"}} viewport={{once:true,amount:.3}} transition={{duration:.9,ease:[.22,1,.36,1]}}>Every signal has<br/>a place in the picture.</motion.h2>
         <div className="vx-ecosystem-grid">
           {pillars.map((item,index)=>{const Icon=item.icon;return <motion.article key={item.n} initial={{opacity:0,y:25}} whileInView={{opacity:1,y:0}} viewport={{once:true,amount:.25}} transition={{duration:.6,delay:index*.1}}>
-            <div className="vx-ecosystem-top"><span>{item.n}</span><motion.button type="button" className="vx-card-arrow" aria-label={item.title + ' — explore'} onClick={() => index === 0 ? document.getElementById('process')?.scrollIntoView({behavior:'smooth',block:'start'}) : index === 1 ? document.getElementById('platform')?.scrollIntoView({behavior:'smooth',block:'start'}) : onLogin()} whileHover={{x:4,y:-4,scale:1.12}} whileTap={{scale:.92}}><ArrowUpRight size={19}/></motion.button></div><h3>{item.title}</h3><p>{item.copy}</p><div className="vx-ecosystem-rule"/>
+            <div className="vx-ecosystem-top"><span>{item.n}</span><motion.button type="button" className="vx-card-arrow" aria-label={'Explore ' + item.title} onClick={() => setActivePillar(index)} whileHover={{x:4,y:-4,scale:1.12}} whileTap={{scale:.92}}><ArrowUpRight size={19}/></motion.button></div><h3>{item.title}</h3><p>{item.copy}</p><div className="vx-ecosystem-rule"/>
           </motion.article>;})}
         </div>
       </section>
 
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence>
+          {activePillar !== null && (
+            <motion.div className="vx-pillar-overlay" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} onMouseDown={(event) => { if(event.target === event.currentTarget) setActivePillar(null); }}>
+              <motion.aside className="vx-pillar-drawer" role="dialog" aria-modal="true" aria-labelledby="vx-pillar-title" initial={{x:'105%',opacity:.5}} animate={{x:0,opacity:1}} exit={{x:'105%',opacity:.5}} transition={{type:'spring',stiffness:245,damping:29}}>
+                <div className="vx-pillar-atmosphere" aria-hidden="true">
+                  <motion.div className="vx-pillar-orbit vx-pillar-orbit-a" animate={{rotate:360}} transition={{duration:34,repeat:Infinity,ease:'linear'}}/>
+                  <motion.div className="vx-pillar-orbit vx-pillar-orbit-b" animate={{rotate:-360}} transition={{duration:47,repeat:Infinity,ease:'linear'}}/>
+                  <motion.div className="vx-pillar-beam" animate={{y:[-110,530],opacity:[0,.8,0]}} transition={{duration:6.5,repeat:Infinity,ease:'easeInOut'}}/>
+                  {Array.from({length:9},(_,i)=><motion.i key={i} style={{left:(8+i*10)+'%',top:(18+(i%4)*17)+'%'}} animate={{y:[0,-16,0],opacity:[.15,.8,.15],scale:[.7,1.2,.7]}} transition={{duration:3.2+i*.31,repeat:Infinity,delay:i*.22}}/>)}
+                </div>
+                <div className="vx-pillar-top"><span>VELTRIX / INTELLIGENCE SYSTEMS</span><button type="button" className="vx-stage-close" aria-label="Close details" onClick={() => setActivePillar(null)}>×</button></div>
+                <div className="vx-pillar-index"><span>{pillars[activePillar].n}</span><i/><span>FIELD NOTE / 03</span><b>0{activePillar+1} — 03</b></div>
+                <div className="vx-pillar-content">
+                  <motion.span className="vx-stage-eyebrow" key={'pillar-eyebrow-'+activePillar} initial={{opacity:0,y:12}} animate={{opacity:1,y:0}}>{pillarDetails[activePillar].eyebrow}</motion.span>
+                  <motion.h2 id="vx-pillar-title" key={'pillar-title-'+activePillar} initial={{opacity:0,y:28,filter:'blur(8px)'}} animate={{opacity:1,y:0,filter:'blur(0px)'}} transition={{duration:.65,ease:[.22,1,.36,1]}}>{pillarDetails[activePillar].title}</motion.h2>
+                  <motion.p className="vx-pillar-lead" key={'pillar-lead-'+activePillar} initial={{opacity:0,y:18}} animate={{opacity:1,y:0}} transition={{delay:.08}}>{pillarDetails[activePillar].lead}</motion.p>
+                  <p className="vx-pillar-description">{pillarDetails[activePillar].description}</p>
+                  <div className="vx-pillar-detail-list">
+                    {pillarDetails[activePillar].points.map((point,i)=><motion.div key={point[0]} initial={{opacity:0,x:22}} animate={{opacity:1,x:0}} transition={{delay:.16+i*.11,duration:.48}}>
+                      <span>0{i+1}</span><div><b>{point[0]}</b><p>{point[1]}</p></div><ArrowUpRight size={16}/>
+                    </motion.div>)}
+                  </div>
+                  <div className="vx-pillar-output"><span>WHAT THIS MAKES POSSIBLE</span><p>{pillarDetails[activePillar].output}</p></div>
+                  <div className="vx-pillar-bottom"><span>{pillarDetails[activePillar].tag}</span><button type="button" onClick={() => {const next=(activePillar+1)%pillars.length;setActivePillar(next);}}>Next perspective <ArrowRight size={15}/></button></div>
+                </div>
+              </motion.aside>
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body
+      )}
       <section className="vx-final-cta">
         <div className="vx-section-label">THE NEXT MOVE IS YOURS</div>
         <motion.h2 initial={{opacity:0,y:34,filter:"blur(9px)",scale:.96}} whileInView={{opacity:1,y:0,filter:"blur(0px)",scale:1}} viewport={{once:true,amount:.3}} transition={{duration:1,ease:[.22,1,.36,1]}}>See the shift.<br/><em>Make the move.</em></motion.h2>
