@@ -211,6 +211,76 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => (
       </section>
 
       <section className="vx-ecosystem">
+        <div className="vx-ecosystem-scene" aria-hidden="true">
+          <div className="vx-engine-halo" />
+          <div className="vx-signal-engine">
+            <motion.svg viewBox="0 0 760 520" preserveAspectRatio="xMidYMid meet">
+              <defs>
+                <linearGradient id="vx-engine-metal" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stopColor="#e7ebec" stopOpacity=".8"/>
+                  <stop offset="48%" stopColor="#81898d" stopOpacity=".5"/>
+                  <stop offset="100%" stopColor="#e5e9e9" stopOpacity=".16"/>
+                </linearGradient>
+                <linearGradient id="vx-engine-flow" x1="0" x2="1">
+                  <stop offset="0%" stopColor="#bfc7ca" stopOpacity="0"/>
+                  <stop offset="50%" stopColor="#f5f7f6" stopOpacity="1"/>
+                  <stop offset="100%" stopColor="#bfc7ca" stopOpacity="0"/>
+                </linearGradient>
+                <filter id="vx-engine-glow">
+                  <feGaussianBlur stdDeviation="5" result="blur"/>
+                  <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+                </filter>
+              </defs>
+              <g fill="none" stroke="url(#vx-engine-metal)" strokeWidth="1.25">
+                <motion.path d="M380 68L589 178L589 345L380 454L171 345L171 178Z" animate={{rotate:[0,360]}} transition={{duration:52,repeat:Infinity,ease:"linear"}} style={{transformOrigin:"380px 261px"}}/>
+                <motion.path d="M380 112L535 194L535 329L380 411L225 329L225 194Z" strokeDasharray="8 7" animate={{rotate:[360,0]}} transition={{duration:38,repeat:Infinity,ease:"linear"}} style={{transformOrigin:"380px 261px"}}/>
+                <motion.path d="M380 151L481 207L481 315L380 371L279 315L279 207Z" animate={{rotate:[0,-360]}} transition={{duration:31,repeat:Infinity,ease:"linear"}} style={{transformOrigin:"380px 261px"}}/>
+                <path d="M380 68V112M589 178L535 194M589 345L535 329M380 454L380 411M171 345L225 329M171 178L225 194"/>
+                <path d="M380 24V68M380 454V496M128 261H171M589 261H632" strokeDasharray="4 7" opacity=".6"/>
+              </g>
+              <g fill="none" stroke="rgba(241,244,244,.42)" strokeWidth="1">
+                <path d="M85 126H210L267 184H320"/>
+                <path d="M675 136H550L493 193H440"/>
+                <path d="M62 394H190L260 329H304"/>
+                <path d="M698 388H570L500 325H456"/>
+                <path d="M380 24V140M380 382V496"/>
+                <path d="M128 261H270M490 261H632" strokeDasharray="3 9"/>
+              </g>
+              <g fill="none" stroke="rgba(238,242,242,.68)" strokeWidth="1.5">
+                <path d="M85 126H210L267 184H320" strokeDasharray="5 10" />
+                <path d="M675 136H550L493 193H440" strokeDasharray="5 10" />
+                <path d="M62 394H190L260 329H304" strokeDasharray="5 10" />
+                <path d="M698 388H570L500 325H456" strokeDasharray="5 10" />
+              </g>
+              <g fill="#e9eded" filter="url(#vx-engine-glow)">
+                <motion.circle cx="267" cy="184" r="4" animate={{opacity:[.25,1,.25],r:[3,5,3]}} transition={{duration:2.8,repeat:Infinity}}/>
+                <motion.circle cx="493" cy="193" r="4" animate={{opacity:[.2,1,.2],r:[3,5,3]}} transition={{duration:3.2,repeat:Infinity,delay:.6}}/>
+                <motion.circle cx="260" cy="329" r="4" animate={{opacity:[.2,1,.2],r:[3,5,3]}} transition={{duration:3,repeat:Infinity,delay:1.1}}/>
+                <motion.circle cx="500" cy="325" r="4" animate={{opacity:[.2,1,.2],r:[3,5,3]}} transition={{duration:3.5,repeat:Infinity,delay:1.7}}/>
+              </g>
+              <g fill="none" stroke="url(#vx-engine-flow)" strokeWidth="2.2" strokeDasharray="2 13" strokeLinecap="round">
+                <motion.path d="M85 126H210L267 184H320" animate={{strokeDashoffset:[0,-90]}} transition={{duration:5,repeat:Infinity,ease:"linear"}}/>
+                <motion.path d="M675 136H550L493 193H440" animate={{strokeDashoffset:[0,90]}} transition={{duration:5.8,repeat:Infinity,ease:"linear"}}/>
+                <motion.path d="M62 394H190L260 329H304" animate={{strokeDashoffset:[0,-90]}} transition={{duration:5.4,repeat:Infinity,ease:"linear"}}/>
+                <motion.path d="M698 388H570L500 325H456" animate={{strokeDashoffset:[0,90]}} transition={{duration:6.2,repeat:Infinity,ease:"linear"}}/>
+              </g>
+              <path d="M380 207L430 234V288L380 315L330 288V234Z" fill="rgba(220,227,229,.1)" stroke="rgba(243,246,246,.76)" strokeWidth="1.3"/>
+              <motion.path d="M380 226L412 243V278L380 295L348 278V243Z" fill="rgba(255,255,255,.12)" stroke="#e8eded" strokeWidth="1" animate={{opacity:[.45,.95,.45]}} transition={{duration:3.8,repeat:Infinity}}/>
+              <motion.path d="M380 240L400 251V270L380 281L360 270V251Z" fill="rgba(255,255,255,.17)" stroke="#fff" strokeWidth="1.1" animate={{scale:[.94,1.05,.94]}} transition={{duration:4,repeat:Infinity}} style={{transformOrigin:"380px 260px"}}/>
+              <text x="380" y="264" textAnchor="middle" fill="#fff" fontSize="8" letterSpacing="2">VX</text>
+              <g fill="#9ea6a8" fontSize="9" letterSpacing="2">
+                <text x="49" y="111">OBSERVE / 01</text>
+                <text x="604" y="119">CONNECT / 02</text>
+                <text x="35" y="419">VERIFY / 03</text>
+                <text x="594" y="414">DECIDE / 04</text>
+              </g>
+            </motion.svg>
+          </div>
+          <div className="vx-engine-readout vx-engine-readout-a"><span>INTELLIGENCE CORE</span><b>Signal architecture / 04</b><i><em/></i></div>
+          <div className="vx-engine-readout vx-engine-readout-b"><span>LIVE SYSTEM STATUS</span><b>Connections synchronized</b><strong>ACTIVE</strong></div>
+          <div className="vx-engine-corner vx-engine-corner-a">V / SYSTEM 01</div>
+          <div className="vx-engine-corner vx-engine-corner-b">SIGNAL FLOW — CONTINUOUS</div>
+        </div>
         <div className="vx-section-label">A CONNECTED INTELLIGENCE WORKFLOW <span>VELTRIX / SYSTEMS</span></div>
         <h2>Every signal has<br/>a place in the picture.</h2>
         <div className="vx-ecosystem-grid">
