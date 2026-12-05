@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'motion/react';
+import { motion, useScroll, useSpring, useTransform } from 'motion/react';
 import { Activity, ArrowDown, ArrowRight, ArrowUpRight, Radar, Scan, Network, ChartNoAxesCombined, ShieldCheck, Globe2 } from 'lucide-react';
 
 interface VeltrixLandingProps {
@@ -18,7 +18,14 @@ const pillars = [
   { n: '03', icon: ShieldCheck, title: 'A more deliberate move', copy: 'Separate meaningful changes from noise before they shape your next decision.' }
 ];
 
-export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => (
+export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => {
+  const { scrollYProgress } = useScroll();
+  const progressScale = useSpring(scrollYProgress, { stiffness: 95, damping: 28, restDelta: 0.001 });
+  const heroParallax = useTransform(scrollYProgress, [0, 0.22], [0, 118]);
+  const heroScale = useTransform(scrollYProgress, [0, 0.22], [1, 1.075]);
+  return (
+  <>
+    <motion.div className="vx-site-progress" style={{ scaleX: progressScale }} />
   <div className="vx-site">
     <header className="vx-nav">
       <a className="vx-brand" href="#" aria-label="VELTRIX home">
@@ -38,7 +45,7 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => (
 
     <main>
       <section className="vx-hero">
-        <div className="vx-hero-image" aria-hidden="true">
+        <motion.div className="vx-hero-image" aria-hidden="true" style={{ y: heroParallax, scale: heroScale }}>
           <div className="vx-hero-image-grain" />
           <div className="vx-hero-contours">
             <svg viewBox="0 0 1000 760" preserveAspectRatio="xMidYMid slice">
@@ -63,7 +70,7 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => (
           <div className="vx-hero-data vx-data-two"><small>FIELD NOTE / 014</small><b>Product movement</b><span>Capability expansion observed</span></div>
           <div className="vx-hero-coordinate">MARKET INTELLIGENCE&nbsp;&nbsp; / &nbsp;&nbsp;GLOBAL VIEW<br/><span>COMPETITIVE LANDSCAPE&nbsp;&nbsp; · &nbsp;&nbsp;PUBLIC SIGNALS</span></div>
           <div className="vx-hero-image-index">V / 01</div>
-        </div>
+        </motion.div>
 
         <div className="vx-hero-copy">
           <motion.div className="vx-kicker" initial={{opacity:0,y:14}} animate={{opacity:1,y:0}} transition={{duration:.6}}>
@@ -99,6 +106,16 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => (
         <div className="vx-intro-rule"><span>OBSERVE</span><i/><span>INTERPRET</span><i/><span>ACT</span></div>
       </section>
 
+      <div className="vx-marquee-band" aria-label="VELTRIX intelligence workflow">
+        <div className="vx-marquee-track">
+          <motion.div animate={{ x: ["0%", "-50%"] }} transition={{ duration: 34, repeat: Infinity, ease: "linear" }}>
+            {[0,1].map(copy => <div className="vx-marquee-run" key={copy}>
+              <span>OBSERVE THE MARKET</span><i/><span>CONNECT THE EVIDENCE</span><i/><span>FIND THE SIGNAL</span><i/><span>MOVE WITH INTENT</span><i/><span>OBSERVE THE MARKET</span><i/><span>CONNECT THE EVIDENCE</span><i/><span>FIND THE SIGNAL</span><i/><span>MOVE WITH INTENT</span><i/>
+            </div>)}
+          </motion.div>
+        </div>
+        <span className="vx-marquee-corner">VELTRIX / INTELLIGENCE SYSTEMS</span>
+      </div>
       <section className="vx-process" id="process">
         <div className="vx-process-scene" aria-hidden="true">
           <div className="vx-process-globe">
@@ -144,7 +161,7 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => (
         <div className="vx-process-head">
           <div>
             <div className="vx-section-label">A DISCIPLINED INTELLIGENCE LOOP <span>02 — 04</span></div>
-            <h2>Built around<br/>the <em>decision.</em></h2>
+            <motion.h2 initial={{opacity:0,y:36,filter:"blur(8px)"}} whileInView={{opacity:1,y:0,filter:"blur(0px)"}} viewport={{once:true,amount:.35}} transition={{duration:.85,ease:[.22,1,.36,1]}}>Built around<br/>the <em>decision.</em></motion.h2>
           </div>
           <p>From the first observation to the next strategic move, every step is designed to keep the signal clear.</p>
         </div>
@@ -164,9 +181,9 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => (
       <section className="vx-platform" id="platform">
         <div className="vx-platform-copy">
           <div className="vx-section-label">THE VELTRIX PLATFORM <span>03 — 04</span></div>
-          <h2>One view.<br/>A clearer read<br/>on <em>what changes.</em></h2>
-          <p>Track competitors, examine market signals, preserve research and bring the most important evidence into the same workspace.</p>
-          <button className="vx-platform-link" onClick={onLogin}>Explore the workspace <ArrowRight size={15}/></button>
+          <motion.h2 initial={{opacity:0,y:32,filter:"blur(7px)"}} whileInView={{opacity:1,y:0,filter:"blur(0px)"}} viewport={{once:true,amount:.3}} transition={{duration:.8,ease:[.22,1,.36,1]}}>One view.<br/>A clearer read<br/>on <em>what changes.</em></motion.h2>
+          <motion.p initial={{opacity:0,y:18}} whileInView={{opacity:1,y:0}} viewport={{once:true,amount:.35}} transition={{duration:.65,delay:.12}}>Track competitors, examine market signals, preserve research and bring the most important evidence into the same workspace.</motion.p>
+          <motion.button className="vx-platform-link" onClick={onLogin} whileHover={{x:5}} whileTap={{scale:.98}}>Explore the workspace <ArrowRight size={15}/></motion.button>
         </div>
         <motion.div className="vx-platform-screen" initial={{opacity:0,y:35,rotateX:5}} whileInView={{opacity:1,y:0,rotateX:0}} viewport={{once:true,amount:.2}} transition={{duration:.85}}>
           <div className="vx-screen-top"><div className="vx-screen-brand"><i/> VELTRIX <span>/ MARKET OVERVIEW</span></div><div className="vx-screen-status"><i/> SYSTEM ONLINE</div></div>
@@ -282,7 +299,7 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => (
           <div className="vx-engine-corner vx-engine-corner-b">SIGNAL FLOW — CONTINUOUS</div>
         </div>
         <div className="vx-section-label">A CONNECTED INTELLIGENCE WORKFLOW <span>VELTRIX / SYSTEMS</span></div>
-        <h2>Every signal has<br/>a place in the picture.</h2>
+        <motion.h2 initial={{opacity:0,y:38,filter:"blur(8px)"}} whileInView={{opacity:1,y:0,filter:"blur(0px)"}} viewport={{once:true,amount:.3}} transition={{duration:.9,ease:[.22,1,.36,1]}}>Every signal has<br/>a place in the picture.</motion.h2>
         <div className="vx-ecosystem-grid">
           {pillars.map((item,index)=>{const Icon=item.icon;return <motion.article key={item.n} initial={{opacity:0,y:25}} whileInView={{opacity:1,y:0}} viewport={{once:true,amount:.25}} transition={{duration:.6,delay:index*.1}}>
             <div className="vx-ecosystem-top"><span>{item.n}</span><Icon size={19}/></div><h3>{item.title}</h3><p>{item.copy}</p><div className="vx-ecosystem-rule"/>
@@ -292,16 +309,18 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => (
 
       <section className="vx-final-cta">
         <div className="vx-section-label">THE NEXT MOVE IS YOURS</div>
-        <h2>See the shift.<br/><em>Make the move.</em></h2>
-        <p>Bring your competitive landscape into focus with VELTRIX.</p>
-        <button className="vx-primary" onClick={onLogin}>Enter the workspace <ArrowUpRight size={15}/></button>
+        <motion.h2 initial={{opacity:0,y:34,filter:"blur(9px)",scale:.96}} whileInView={{opacity:1,y:0,filter:"blur(0px)",scale:1}} viewport={{once:true,amount:.3}} transition={{duration:1,ease:[.22,1,.36,1]}}>See the shift.<br/><em>Make the move.</em></motion.h2>
+        <motion.p initial={{opacity:0,y:14}} whileInView={{opacity:1,y:0}} viewport={{once:true,amount:.3}} transition={{duration:.65,delay:.16}}>Bring your competitive landscape into focus with VELTRIX.</motion.p>
+        <motion.button className="vx-primary" onClick={onLogin} whileHover={{y:-4,scale:1.025}} whileTap={{scale:.975}}>Enter the workspace <ArrowUpRight size={15}/></motion.button>
       </section>
     </main>
 
-    <footer className="vx-footer">
+    <motion.footer className="vx-footer" initial={{opacity:0,y:24}} whileInView={{opacity:1,y:0}} viewport={{once:true,amount:.5}} transition={{duration:.7}}>
       <a className="vx-brand" href="#"><span className="vx-brand-mark"><Activity size={16}/></span><span>VELTRIX</span></a>
       <span>COMPETITIVE INTELLIGENCE SYSTEMS</span>
       <div><a href="#process">PROCESS</a><a href="#thesis">THESIS</a><span>© {new Date().getFullYear()} VELTRIX</span></div>
-    </footer>
+    </motion.footer>
   </div>
-);
+  </>
+  );
+};
