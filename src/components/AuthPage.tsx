@@ -77,7 +77,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthenticated, onBack }) =
           <motion.div className="vx-auth-sweep" animate={{rotate:360}} transition={{duration:34,repeat:Infinity,ease:"linear"}}/>
           <motion.span className="vx-auth-pulse vx-auth-pulse-one" animate={{scale:[.8,1.4,.8],opacity:[.35,1,.35]}} transition={{duration:2.8,repeat:Infinity}}/>
           <motion.span className="vx-auth-pulse vx-auth-pulse-two" animate={{scale:[.8,1.4,.8],opacity:[.25,.9,.25]}} transition={{duration:3.4,repeat:Infinity,delay:1}}/>
-          <div className="vx-auth-visual-label"><small>FIELD / 001</small><b>Signal detected</b><span>Market movement observed</span></div>
+          <motion.div className="vx-auth-signal-scan" animate={{x:["-20%","120%"]}} transition={{duration:5.5,repeat:Infinity,ease:"linear"}}/><motion.div className="vx-auth-data-chip vx-auth-chip-a" animate={{y:[0,-8,0],opacity:[.7,1,.7]}} transition={{duration:5,repeat:Infinity}}><small>MARKET PULSE / 01</small><b>New signal registered</b></motion.div><motion.div className="vx-auth-data-chip vx-auth-chip-b" animate={{y:[0,7,0],opacity:[.65,1,.65]}} transition={{duration:6,repeat:Infinity,delay:1}}><small>NETWORK STATUS</small><b>Connected / 04</b></motion.div><div className="vx-auth-visual-label"><small>FIELD / 001</small><b>Signal detected</b><span>Market movement observed</span></div>
           <div className="vx-auth-visual-coordinate">V / INTELLIGENCE SYSTEMS</div>
         </div>
 
@@ -88,8 +88,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthenticated, onBack }) =
         <div className="vx-auth-panel-head">
           <span className="vx-auth-panel-kicker">VELTRIX / WORKSPACE ACCESS</span>
           <div className="vx-auth-switch">
-            <button className={mode === 'login' ? 'active' : ''} onClick={() => { setMode('login'); setError(''); }}>Sign in</button>
-            <button className={mode === 'register' ? 'active' : ''} onClick={() => { setMode('register'); setError(''); }}>Create account</button>
+            <motion.button whileHover={{y:-2}} whileTap={{scale:.97}} className={mode === 'login' ? 'active' : ''} onClick={() => { setMode('login'); setError(''); }}>Sign in</motion.button>
+            <motion.button whileHover={{y:-2}} whileTap={{scale:.97}} className={mode === 'register' ? 'active' : ''} onClick={() => { setMode('register'); setError(''); }}>Create account</motion.button>
           </div>
         </div>
 
@@ -110,10 +110,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthenticated, onBack }) =
               <label><span>CONFIRM PASSWORD</span><div className="vx-auth-input"><LockKeyhole size={15}/><input type="password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} autoComplete="new-password" placeholder="Re-enter your password" minLength={10} maxLength={128} required/></div></label>
             ) : null}
             {error ? <div className="vx-auth-error" role="alert">{error}</div> : null}
-            <button className="vx-auth-submit" type="submit" disabled={busy}>
+            <motion.button className="vx-auth-submit" type="submit" disabled={busy} whileHover={{y:-3}} whileTap={{scale:.985}}>
               {busy ? 'Please wait…' : mode === 'login' ? 'Continue to workspace' : 'Create account'}
               <ArrowUpRight size={15}/>
-            </button>
+            </motion.button>
           </form>
 
           <div className="vx-auth-switch-copy">
