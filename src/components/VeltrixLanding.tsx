@@ -169,7 +169,7 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => {
         <div className="vx-capabilities">
           {stages.map((item,index) => (
             <motion.article className="vx-capability" key={item.n} initial={{opacity:0,y:30}} whileInView={{opacity:1,y:0}} viewport={{once:true,amount:.24}} transition={{duration:.65,delay:index*.12}}>
-              <div className="vx-capability-top"><span>{item.n} / {item.verb.toUpperCase()}</span><ArrowUpRight size={18}/></div>
+              <div className="vx-capability-top"><span>{item.n} / {item.verb.toUpperCase()}</span><motion.button type="button" className="vx-card-arrow" aria-label={item.verb + ' — explore'} onClick={() => index === 2 ? onLogin() : document.getElementById(index === 0 ? 'platform' : 'thesis')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} whileHover={{x:4,y:-4,scale:1.12}} whileTap={{scale:.92}}><ArrowUpRight size={19}/></motion.button></div>
               <h3>{item.title}</h3>
               <p>{item.copy}</p>
               <div className="vx-capability-rule" />
@@ -302,7 +302,7 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => {
         <motion.h2 initial={{opacity:0,y:38,filter:"blur(8px)"}} whileInView={{opacity:1,y:0,filter:"blur(0px)"}} viewport={{once:true,amount:.3}} transition={{duration:.9,ease:[.22,1,.36,1]}}>Every signal has<br/>a place in the picture.</motion.h2>
         <div className="vx-ecosystem-grid">
           {pillars.map((item,index)=>{const Icon=item.icon;return <motion.article key={item.n} initial={{opacity:0,y:25}} whileInView={{opacity:1,y:0}} viewport={{once:true,amount:.25}} transition={{duration:.6,delay:index*.1}}>
-            <div className="vx-ecosystem-top"><span>{item.n}</span><Icon size={19}/></div><h3>{item.title}</h3><p>{item.copy}</p><div className="vx-ecosystem-rule"/>
+            <div className="vx-ecosystem-top"><span>{item.n}</span><motion.button type="button" className="vx-card-arrow" aria-label={item.title + ' — explore'} onClick={() => index === 0 ? document.getElementById('process')?.scrollIntoView({behavior:'smooth',block:'start'}) : index === 1 ? document.getElementById('platform')?.scrollIntoView({behavior:'smooth',block:'start'}) : onLogin()} whileHover={{x:4,y:-4,scale:1.12}} whileTap={{scale:.92}}><ArrowUpRight size={19}/></motion.button></div><h3>{item.title}</h3><p>{item.copy}</p><div className="vx-ecosystem-rule"/>
           </motion.article>;})}
         </div>
       </section>
