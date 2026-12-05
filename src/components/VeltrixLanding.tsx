@@ -100,6 +100,47 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => (
       </section>
 
       <section className="vx-process" id="process">
+        <div className="vx-process-scene" aria-hidden="true">
+          <div className="vx-process-globe">
+            <svg viewBox="0 0 620 620" role="presentation">
+              <defs>
+                <radialGradient id="vx-globe-light" cx="36%" cy="28%" r="72%">
+                  <stop offset="0%" stopColor="#858a8d" stopOpacity=".24"/>
+                  <stop offset="58%" stopColor="#34383a" stopOpacity=".09"/>
+                  <stop offset="100%" stopColor="#080a0b" stopOpacity=".02"/>
+                </radialGradient>
+                <clipPath id="vx-globe-clip"><circle cx="310" cy="310" r="258"/></clipPath>
+              </defs>
+              <circle cx="310" cy="310" r="258" fill="url(#vx-globe-light)" stroke="rgba(235,239,240,.42)" strokeWidth="1.2"/>
+              <g clipPath="url(#vx-globe-clip)" fill="none" stroke="rgba(230,235,237,.22)" strokeWidth="1">
+                <ellipse cx="310" cy="310" rx="104" ry="258"/>
+                <ellipse cx="310" cy="310" rx="188" ry="258"/>
+                <ellipse cx="310" cy="310" rx="235" ry="258"/>
+                <ellipse cx="310" cy="310" rx="258" ry="84"/>
+                <ellipse cx="310" cy="310" rx="258" ry="166"/>
+                <path d="M52 310H568M75 224C195 263 425 263 545 224M75 396C195 357 425 357 545 396"/>
+                <path d="M145 128C202 173 248 191 310 191C372 191 418 173 475 128M145 492C202 447 248 429 310 429C372 429 418 447 475 492"/>
+                <path d="M144 173C182 139 215 145 227 174L248 197L239 228L211 244L203 277L175 288L149 261L126 246L116 205Z" fill="rgba(230,235,237,.08)" />
+                <path d="M267 242L298 218L330 227L352 252L346 283L367 304L356 337L331 359L318 396L290 431L272 397L261 357L241 331L248 299L229 276Z" fill="rgba(230,235,237,.07)"/>
+                <path d="M370 173L407 158L448 170L478 196L467 222L435 236L410 222L388 244L359 226Z" fill="rgba(230,235,237,.07)"/>
+                <path d="M399 302L426 279L462 291L478 320L460 347L430 351L411 333Z" fill="rgba(230,235,237,.07)"/>
+                <path d="M185 350L206 337L219 364L205 392L185 384Z" fill="rgba(230,235,237,.06)"/>
+                <path d="M490 240C430 190 380 186 327 229S230 317 154 282" stroke="rgba(255,255,255,.66)" strokeDasharray="5 7" strokeWidth="1.8"/>
+                <path d="M168 389C245 439 321 420 380 357S471 272 520 313" stroke="rgba(255,255,255,.47)" strokeDasharray="4 8"/>
+              </g>
+              <circle cx="310" cy="310" r="258" fill="none" stroke="rgba(255,255,255,.12)" strokeWidth="10" strokeDasharray="1 18"/>
+              <motion.circle cx="490" cy="240" r="5" fill="#fff" animate={{opacity:[.25,1,.25],scale:[.8,1.5,.8]}} transition={{duration:2.7,repeat:Infinity}}/>
+              <motion.circle cx="154" cy="282" r="4" fill="#fff" animate={{opacity:[.2,.95,.2],scale:[.75,1.4,.75]}} transition={{duration:3.2,repeat:Infinity,delay:.8}}/>
+              <motion.circle cx="380" cy="357" r="4" fill="#fff" animate={{opacity:[.2,1,.2],scale:[.8,1.5,.8]}} transition={{duration:3.5,repeat:Infinity,delay:1.2}}/>
+              <motion.path d="M490 240C430 190 380 186 327 229S230 317 154 282" fill="none" stroke="#fff" strokeWidth="2" strokeDasharray="2 18" initial={{pathLength:.1,opacity:.25}} animate={{pathLength:[.1,.85,.1],opacity:[.2,.75,.2]}} transition={{duration:7,repeat:Infinity,ease:"easeInOut"}}/>
+            </svg>
+            <div className="vx-globe-orbit vx-globe-orbit-one"><i/></div>
+            <div className="vx-globe-orbit vx-globe-orbit-two"><i/></div>
+          </div>
+          <div className="vx-process-data vx-process-data-a"><span>GLOBAL FIELD / 01</span><b>Signal detected</b><small>Market movement observed</small></div>
+          <div className="vx-process-data vx-process-data-b"><span>NETWORK / 04</span><b>Evidence connected</b><small>Three related movements</small></div>
+          <div className="vx-process-coordinate"><span>VELTRIX / GLOBAL INTELLIGENCE</span><b>OBSERVE — CONNECT — DECIDE</b></div>
+        </div>
         <div className="vx-process-head">
           <div>
             <div className="vx-section-label">A DISCIPLINED INTELLIGENCE LOOP <span>02 — 04</span></div>
