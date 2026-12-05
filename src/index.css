@@ -2123,3 +2123,44 @@ body { color-scheme:light !important; background:var(--vx-paper) !important; col
   .workspace-shell .quick-actions button:after { animation:none !important; }
   .vx-nav-links a:after,.vx-workspace-tabs .vx-tab-indicator { transition:none !important; }
 }
+
+
+/* Functional arrow controls for the numbered process + ecosystem cards */
+.vx-card-arrow {
+  display:grid;
+  place-items:center;
+  width:34px;
+  height:34px;
+  flex:0 0 34px;
+  padding:0;
+  border:1px solid rgba(255,255,255,.32);
+  border-radius:50%;
+  color:#f2f4f2;
+  background:rgba(255,255,255,.045);
+  cursor:pointer;
+  transition:color .25s,border-color .25s,background .25s,box-shadow .25s;
+}
+.vx-card-arrow:hover {
+  border-color:#f2f4f2;
+  color:#111416;
+  background:#f2f4f2;
+  box-shadow:0 0 24px rgba(255,255,255,.16);
+}
+.vx-card-arrow:focus-visible {
+  outline:2px solid #f2f4f2;
+  outline-offset:4px;
+}
+.vx-card-arrow svg { width:17px; height:17px; transition:transform .25s; }
+.vx-capability-top .vx-card-arrow svg { color:inherit !important; }
+.vx-ecosystem-top .vx-card-arrow {
+  width:35px;
+  height:35px;
+  border-color:rgba(231,237,238,.32);
+  color:#e8eded !important;
+  background:rgba(255,255,255,.035);
+}
+.vx-ecosystem-top .vx-card-arrow:hover {
+  border-color:#fff;
+  color:#090b0d !important;
+  background:#fff;
+}
