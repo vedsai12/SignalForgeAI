@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useScroll, useSpring, useTransform } from 'motion/react';
 import { Activity, ArrowDown, ArrowRight, ArrowUpRight, Radar, Scan, Network, ChartNoAxesCombined, ShieldCheck, Globe2 } from 'lucide-react';
 
@@ -228,8 +229,9 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => {
             </motion.article>
           ))}
         </div>
-        <AnimatePresence>
-          {activeStage !== null && (
+        {typeof document !== 'undefined' && createPortal(
+          <AnimatePresence>
+            {activeStage !== null && (
             <motion.div className="vx-stage-overlay" initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} onMouseDown={(event) => { if(event.target === event.currentTarget) setActiveStage(null); }}>
               <motion.aside className="vx-stage-drawer" role="dialog" aria-modal="true" aria-labelledby="vx-stage-title" initial={{x:'105%',opacity:.6}} animate={{x:0,opacity:1}} exit={{x:'105%',opacity:.6}} transition={{type:'spring',stiffness:270,damping:30}}>
                 <div className="vx-stage-drawer-top">
@@ -253,7 +255,9 @@ export const VeltrixLanding: React.FC<VeltrixLandingProps> = ({ onLogin }) => {
               </motion.aside>
             </motion.div>
           )}
-        </AnimatePresence>
+          </AnimatePresence>,
+          document.body
+        )}
       </section>
 
       <section className="vx-platform" id="platform">
