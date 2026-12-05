@@ -1,9 +1,10 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Activity, Command, LayoutDashboard, Users, Zap, Layers3, Radio, Settings, RefreshCw, Menu, Search, ArrowRight, Database } from 'lucide-react';
+import { Activity, Command, LayoutDashboard, Users, Zap, Layers3, Radio, Settings, RefreshCw, Search, ArrowRight, Database, LogOut, ArrowUpRight } from 'lucide-react';
 import { SignalProvider, useSignal } from './context/SignalContext';
-import { LandingPage } from './components/LandingPage';
-import { Sidebar } from './components/Sidebar';
+import { AuthPage, AuthUser } from './components/AuthPage';
+import { VeltrixLanding } from './components/VeltrixLanding';
+
 const loadWorkspaceScreens = () => import('./components/WorkspaceScreens');
 const DashboardView = React.lazy(() => loadWorkspaceScreens().then(module => ({ default: module.DashboardView })));
 const CompetitorsView = React.lazy(() => loadWorkspaceScreens().then(module => ({ default: module.CompetitorsView })));
@@ -12,23 +13,23 @@ const BattleCardsView = React.lazy(() => loadWorkspaceScreens().then(module => (
 const LiveFeedView = React.lazy(() => loadWorkspaceScreens().then(module => ({ default: module.LiveFeedView })));
 const SettingsView = React.lazy(() => loadWorkspaceScreens().then(module => ({ default: module.SettingsView })));
 
-const tabs = [
-  { id: 'dashboard', label: 'Overview', icon: <LayoutDashboard size={16} /> },
-  { id: 'competitors', label: 'Competitors', icon: <Users size={16} /> },
-  { id: 'signals', label: 'Buying signals', icon: <Zap size={16} /> },
-  { id: 'battlecards', label: 'Battlecards', icon: <Layers3 size={16} /> },
-  { id: 'livefeed', label: 'Research activity', icon: <Radio size={16} /> },
-  { id: 'settings', label: 'Settings', icon: <Settings size={16} /> }
+type TabId = 'dashboard' | 'competitors' | 'signals' | 'battlecards' | 'livefeed' | 'settings';
+const tabs: { id: TabId; label: string; shortLabel: string; icon: React.ReactNode }[] = [
+  { id: 'dashboard', label: 'Overview', shortLabel: 'Overview', icon: <LayoutDashboard size={15} /> },
+  { id: 'competitors', label: 'Competitors', shortLabel: 'Competitors', icon: <Users size={15} /> },
+  { id: 'signals', label: 'Buying signals', shortLabel: 'Signals', icon: <Zap size={15} /> },
+  { id: 'battlecards', label: 'Battlecards', shortLabel: 'Battlecards', icon: <Layers3 size={15} /> },
+  { id: 'livefeed', label: 'Research activity', shortLabel: 'Activity', icon: <Radio size={15} /> },
+  { id: 'settings', label: 'Settings', shortLabel: 'Settings', icon: <Settings size={15} /> }
 ];
-const titles: Record<string, string> = {
+const titles: Record<TabId, string> = {
   dashboard: 'Overview', competitors: 'Competitor intelligence', signals: 'Buying signals',
   battlecards: 'Sales battlecards', livefeed: 'Research activity', settings: 'Workspace settings'
 };
 
-function ConsoleLayout() {
+function ConsoleLayout({ user, onLogout }: { user: AuthUser; onLogout: () => void }) {
   const { refreshing, status, lastUpdatedAt, refreshData, apiHealthy } = useSignal();
-  const [currentTab, setCurrentTab] = useState('dashboard');
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [currentTab, setCurrentTab] = useState<TabId>('dashboard');
   const [commandOpen, setCommandOpen] = useState(false);
   const [commandQuery, setCommandQuery] = useState('');
 
@@ -38,16 +39,11 @@ function ConsoleLayout() {
         event.preventDefault();
         setCommandOpen(value => !value);
       }
-      if (event.key === 'Escape') {
-        setCommandOpen(false);
-        setMobileOpen(false);
-      }
+      if (event.key === 'Escape') setCommandOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
-
-  useEffect(() => setMobileOpen(false), [currentTab]);
 
   const filteredTabs = tabs.filter(tab => tab.label.toLowerCase().includes(commandQuery.toLowerCase()));
   const renderPage = () => {
@@ -60,45 +56,56 @@ function ConsoleLayout() {
       default: return <DashboardView onNavTab={setCurrentTab} />;
     }
   };
+  const initials = user.fullName.trim().split(/\s+/).slice(0, 2).map(part => part[0]?.toUpperCase()).join('') || 'VX';
 
   return (
     <div className="workspace-shell">
-      <div className="workspace-ambient workspace-ambient-one" />
-      <div className="workspace-ambient workspace-ambient-two" />
-      {mobileOpen ? <button className="workspace-scrim" aria-label="Close navigation" onClick={() => setMobileOpen(false)} /> : null}
-      <Sidebar currentTab={currentTab} onChangeTab={setCurrentTab} onExit={() => { window.location.hash = ''; }} mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
+      <header className="vx-workspace-nav">
+        <a className="vx-brand" href="#" onClick={event => { event.preventDefault(); setCurrentTab('dashboard'); }} aria-label="VELTRIX workspace">
+          <span className="vx-brand-mark"><Activity size={18} /></span><span>VELTRIX</span>
+          <small>WORKSPACE</small>
+        </a>
+        <nav className="vx-workspace-tabs" aria-label="Workspace navigation">
+          {tabs.map(tab => <button key={tab.id} className={currentTab === tab.id ? 'active' : ''} onClick={() => setCurrentTab(tab.id)}>
+            {tab.icon}<span>{tab.shortLabel}</span>
+          </button>)}
+        </nav>
+        <div className="vx-workspace-user">
+          <span className="vx-user-avatar">{initials}</span>
+          <span className="vx-user-name">{user.fullName || user.email}</span>
+          <button className="vx-signout" onClick={onLogout} title="Sign out" aria-label="Sign out"><LogOut size={15} /></button>
+        </div>
+      </header>
+
       <main className="workspace-main">
         <header className="workspace-topbar">
-          <div className="topbar-left">
-            <button className="icon-button mobile-menu-button" aria-label="Open navigation" onClick={() => setMobileOpen(true)}><Menu size={18} /></button>
-            <div className="topbar-title">
-              <div className="topbar-breadcrumb"><span>Workspace</span><span>/</span><strong>{titles[currentTab]}</strong></div>
-              <div className="topbar-subtitle">Market intelligence workspace</div>
-            </div>
+          <div className="topbar-title">
+            <div className="topbar-breadcrumb"><span>VELTRIX</span><span>/</span><strong>{titles[currentTab]}</strong></div>
+            <div className="topbar-subtitle">Your market intelligence workspace</div>
           </div>
           <div className="topbar-actions">
             <button className="command-trigger" onClick={() => setCommandOpen(true)} aria-label="Open command menu">
               <Search size={15} /><span>Search or jump to…</span><kbd><Command size={11} /> K</kbd>
             </button>
-            <span className={'connection-pill ' + (apiHealthy ? 'connection-ok' : 'connection-warn')}><span className="connection-dot" />{apiHealthy ? 'API connected' : 'API unavailable'}</span>
-            <span className="preview-pill"><Database size={12} />{status?.dataSource === 'sample' ? 'Sample dataset' : 'Checking source'}</span>
+            <span className={'connection-pill ' + (apiHealthy ? 'connection-ok' : 'connection-warn')}><span className="connection-dot" />{apiHealthy ? 'Systems online' : 'Checking systems'}</span>
+            <span className="preview-pill"><Database size={12} />{status?.dataSource?.includes('sample') ? 'Preview data' : 'Live sources'}</span>
             <button className="icon-button" onClick={() => void refreshData()} disabled={refreshing} aria-label="Refresh workspace data" title="Refresh workspace data"><RefreshCw size={16} className={refreshing ? 'spin' : ''} /></button>
-            <div className="topbar-avatar" title="Preview workspace">SF</div>
           </div>
         </header>
         <div className="workspace-content">
           {!apiHealthy ? <div className="inline-warning">Workspace API is unavailable. Refresh to retry; previously loaded records remain visible.</div> : null}
           <AnimatePresence mode="wait">
-            <motion.div key={currentTab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }} transition={{ duration: 0.2 }}>
-              <Suspense fallback={<div className="surface-panel workspace-loading"><span className="loading-orbit" /><strong>Opening workspace view</strong><p>Preparing intelligence panels…</p></div>}>{renderPage()}</Suspense>
+            <motion.div key={currentTab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }} transition={{ duration: 0.24 }}>
+              <Suspense fallback={<div className="surface-panel workspace-loading"><span className="loading-orbit" /><strong>Preparing your workspace</strong><p>Loading market intelligence…</p></div>}>{renderPage()}</Suspense>
             </motion.div>
           </AnimatePresence>
           <div className="workspace-footer">
-            <span><Activity size={12} /> SignalForge AI <span className="footer-divider">/</span> Preview workspace</span>
-            <span>{lastUpdatedAt ? 'Last synced ' + new Date(lastUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Not yet synced'}</span>
+            <span><Activity size={12} /> VELTRIX <span className="footer-divider">/</span> {user.email}</span>
+            <span>{lastUpdatedAt ? 'Last synced ' + new Date(lastUpdatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Syncing workspace'}</span>
           </div>
         </div>
       </main>
+
       <AnimatePresence>
         {commandOpen ? (
           <motion.div className="command-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={event => { if (event.target === event.currentTarget) setCommandOpen(false); }}>
@@ -117,14 +124,66 @@ function ConsoleLayout() {
   );
 }
 
+type ViewMode = 'loading' | 'landing' | 'login' | 'console';
+
 export default function App() {
-  const [viewMode, setViewMode] = useState<'landing' | 'console'>('landing');
+  const [viewMode, setViewMode] = useState<ViewMode>('loading');
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+
   useEffect(() => {
-    const handleHashChange = () => setViewMode(window.location.hash === '#console' ? 'console' : 'landing');
+    let active = true;
+    const handleHashChange = async () => {
+      const hash = window.location.hash;
+      if (hash === '#console') {
+        setViewMode('loading');
+        try {
+          const response = await fetch('/api/auth/session', { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+          const payload = await response.json();
+          if (!active) return;
+          if (payload.authenticated && payload.user) {
+            setAuthUser(payload.user as AuthUser);
+            setViewMode('console');
+          } else {
+            setAuthUser(null);
+            setViewMode('login');
+            window.history.replaceState(null, '', window.location.pathname + window.location.search + '#login');
+          }
+        } catch {
+          if (active) setViewMode('login');
+        }
+      } else if (hash === '#login') {
+        setViewMode('login');
+      } else {
+        setViewMode('landing');
+      }
+    };
     window.addEventListener('hashchange', handleHashChange);
-    handleHashChange();
-    return () => window.removeEventListener('hashchange', handleHashChange);
+    void handleHashChange();
+    return () => { active = false; window.removeEventListener('hashchange', handleHashChange); };
   }, []);
-  const handleEnterConsole = () => { window.location.hash = 'console'; };
-  return <SignalProvider>{viewMode === 'landing' ? <LandingPage onEnterConsole={handleEnterConsole} /> : <ConsoleLayout />}</SignalProvider>;
+
+  const openLogin = () => {
+    setViewMode('login');
+    window.location.hash = 'login';
+  };
+  const backToLanding = () => {
+    setViewMode('landing');
+    window.location.hash = '';
+  };
+  const authenticated = (user: AuthUser) => {
+    setAuthUser(user);
+    setViewMode('console');
+    window.location.hash = 'console';
+  };
+  const logout = async () => {
+    try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }); } catch { /* The local view still exits safely. */ }
+    setAuthUser(null);
+    setViewMode('landing');
+    window.location.hash = '';
+  };
+
+  if (viewMode === 'loading') return <div className="vx-loading"><span className="vx-loading-mark"><Activity size={20} /></span><span>VELTRIX</span><i /></div>;
+  if (viewMode === 'login') return <AuthPage onAuthenticated={authenticated} onBack={backToLanding} />;
+  if (viewMode === 'console' && authUser) return <SignalProvider><ConsoleLayout user={authUser} onLogout={logout} /></SignalProvider>;
+  return <VeltrixLanding onLogin={openLogin} />;
 }

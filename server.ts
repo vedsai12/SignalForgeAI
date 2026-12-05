@@ -5,7 +5,7 @@ import { isIP } from 'node:net';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
 import { neon } from '@neondatabase/serverless';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { Competitor, BuyingSignal, IntelligenceLog, BattleCard, RealtimeFeedEvent } from './src/types';
 
 // Declare initial internal state
@@ -541,6 +541,21 @@ async function getDatabase(): Promise<DatabaseQuery> {
         analyzed_at timestamptz NOT NULL DEFAULT now()
       )`;
       await sql`CREATE INDEX IF NOT EXISTS sf_competitor_snapshots_lookup_idx ON sf_competitor_snapshots(competitor_id, analyzed_at DESC)`;
+      await sql`CREATE TABLE IF NOT EXISTS sf_users (
+        id text PRIMARY KEY,
+        email text NOT NULL UNIQUE,
+        full_name text NOT NULL,
+        password_hash text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )`;
+      await sql`CREATE TABLE IF NOT EXISTS sf_sessions (
+        token_hash text PRIMARY KEY,
+        user_id text NOT NULL REFERENCES sf_users(id) ON DELETE CASCADE,
+        expires_at timestamptz NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )`;
+      await sql`CREATE INDEX IF NOT EXISTS sf_sessions_expiry_idx ON sf_sessions(expires_at)`;
+
     })().catch(error => {
       databaseSchemaPromise = null;
       throw error;
@@ -725,12 +740,178 @@ function normalizeCompanyWebsite(input: unknown): string {
 
 const liveResearchRateLimits = new Map<string, { count: number; resetAt: number }>();
 const brightDataRateLimits = new Map<string, { count: number; resetAt: number }>();
+const authRateLimits = new Map<string, { count: number; resetAt: number }>();
+
+
+const AUTH_COOKIE = 'veltrix_session';
+const AUTH_SESSION_MS = 14 * 24 * 60 * 60 * 1000;
+
+function hashSessionToken(token: string) {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function getRequestCookie(req: any, key: string): string | null {
+  const header = typeof req.headers.cookie === 'string' ? req.headers.cookie : '';
+  for (const part of header.split(';')) {
+    const [name, ...rest] = part.trim().split('=');
+    if (name === key) return rest.join('=') || null;
+  }
+  return null;
+}
+
+function writeSessionCookie(req: any, res: any, token: string) {
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '');
+  const secure = req.secure || forwardedProto.split(',')[0].trim() === 'https';
+  const flags = ['Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${Math.floor(AUTH_SESSION_MS / 1000)}`];
+  if (secure) flags.push('Secure');
+  res.setHeader('Set-Cookie', `${AUTH_COOKIE}=${token}; ${flags.join('; ')}`);
+}
+
+function clearSessionCookie(req: any, res: any) {
+  const secure = req.secure || String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
+  const flags = ['Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
+  if (secure) flags.push('Secure');
+  res.setHeader('Set-Cookie', `${AUTH_COOKIE}=; ${flags.join('; ')}`);
+}
+
+function passwordDigest(password: string, salt: string): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scrypt(password, salt, 64, (error, key) => error ? reject(error) : resolve(key as Buffer));
+  });
+}
+
+async function createPasswordHash(password: string) {
+  const salt = randomBytes(16).toString('hex');
+  const digest = await passwordDigest(password, salt);
+  return `${salt}:${digest.toString('hex')}`;
+}
+
+async function verifyPassword(password: string, stored: string) {
+  const [salt, expectedHex] = stored.split(':');
+  if (!salt || !expectedHex || !/^[a-f0-9]{128}$/i.test(expectedHex)) return false;
+  const expected = Buffer.from(expectedHex, 'hex');
+  const actual = await passwordDigest(password, salt);
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
+function allowAuthAttempt(req: any, bucket: string, maximum: number, windowMs: number) {
+  const forwarded = req.headers['x-forwarded-for'];
+  const address = String(Array.isArray(forwarded) ? forwarded[0] : forwarded || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+  const key = `${bucket}:${address}`;
+  const now = Date.now();
+  const entry = authRateLimits.get(key);
+  if (entry && entry.resetAt > now && entry.count >= maximum) return false;
+  if (!entry || entry.resetAt <= now) authRateLimits.set(key, { count: 1, resetAt: now + windowMs });
+  else authRateLimits.set(key, { count: entry.count + 1, resetAt: entry.resetAt });
+  return true;
+}
+
+async function issueUserSession(db: DatabaseQuery, userId: string, req: any, res: any) {
+  const token = randomBytes(32).toString('base64url');
+  const expiresAt = new Date(Date.now() + AUTH_SESSION_MS);
+  await db`INSERT INTO sf_sessions (token_hash, user_id, expires_at) VALUES (${hashSessionToken(token)}, ${userId}, ${expiresAt.toISOString()})`;
+  writeSessionCookie(req, res, token);
+}
+
+async function getRequestUser(req: any) {
+  const token = getRequestCookie(req, AUTH_COOKIE);
+  if (!token || token.length > 128) return null;
+  const db = await getDatabase();
+  const rows = await db`
+    SELECT u.id, u.email, u.full_name
+    FROM sf_sessions s
+    JOIN sf_users u ON u.id = s.user_id
+    WHERE s.token_hash = ${hashSessionToken(token)} AND s.expires_at > now()
+    LIMIT 1
+  ` as any[];
+  const row = rows[0];
+  return row ? { id: row.id as string, email: row.email as string, fullName: row.full_name as string } : null;
+}
 
 export async function createApp() {
   const app = express();
   const PORT = 3000;
 
   app.use(express.json({ limit: '32kb' }));
+
+
+  app.post('/api/auth/register', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!allowAuthAttempt(req, 'register', 5, 60 * 60 * 1000)) {
+      return res.status(429).json({ error: 'Too many account-creation attempts. Please try again later.' });
+    }
+    const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim().slice(0, 100) : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 254) : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (fullName.length < 2) return res.status(400).json({ error: 'Enter your full name.' });
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+    if (password.length < 10 || password.length > 128) return res.status(400).json({ error: 'Use a password between 10 and 128 characters.' });
+    try {
+      const db = await getDatabase();
+      const userId = randomUUID();
+      const passwordHash = await createPasswordHash(password);
+      const rows = await db`
+        INSERT INTO sf_users (id, email, full_name, password_hash)
+        VALUES (${userId}, ${email}, ${fullName}, ${passwordHash})
+        ON CONFLICT (email) DO NOTHING
+        RETURNING id, email, full_name
+      ` as any[];
+      if (!rows.length) return res.status(409).json({ error: 'An account with this email already exists. Sign in instead.' });
+      await issueUserSession(db, userId, req, res);
+      return res.status(201).json({ success: true, user: { id: rows[0].id, email: rows[0].email, fullName: rows[0].full_name } });
+    } catch (error: any) {
+      console.error('VELTRIX account registration failed:', { message: error?.message, code: error?.code });
+      return res.status(error?.status || 500).json({ error: error?.status === 503 ? error.message : 'Account creation is temporarily unavailable. Please try again.' });
+    }
+  });
+
+  app.post('/api/auth/login', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!allowAuthAttempt(req, 'login', 10, 15 * 60 * 1000)) {
+      return res.status(429).json({ error: 'Too many sign-in attempts. Please try again in 15 minutes.' });
+    }
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 254) : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!email || !password || password.length > 128) return res.status(400).json({ error: 'Enter your email and password.' });
+    try {
+      const db = await getDatabase();
+      const rows = await db`SELECT id, email, full_name, password_hash FROM sf_users WHERE email = ${email} LIMIT 1` as any[];
+      const user = rows[0];
+      const valid = user ? await verifyPassword(password, user.password_hash) : false;
+      if (!valid) return res.status(401).json({ error: 'Email or password is incorrect.' });
+      await issueUserSession(db, user.id, req, res);
+      return res.json({ success: true, user: { id: user.id, email: user.email, fullName: user.full_name } });
+    } catch (error: any) {
+      console.error('VELTRIX sign-in failed:', { message: error?.message, code: error?.code });
+      return res.status(error?.status || 500).json({ error: error?.status === 503 ? error.message : 'Sign-in is temporarily unavailable. Please try again.' });
+    }
+  });
+
+  app.get('/api/auth/session', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const user = await getRequestUser(req);
+      return res.json({ authenticated: Boolean(user), user });
+    } catch (error: any) {
+      console.error('VELTRIX session check failed:', { message: error?.message, code: error?.code });
+      return res.status(error?.status || 500).json({ authenticated: false, error: 'Could not verify your session.' });
+    }
+  });
+
+  app.post('/api/auth/logout', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const token = getRequestCookie(req, AUTH_COOKIE);
+    try {
+      if (token && token.length <= 128) {
+        const db = await getDatabase();
+        await db`DELETE FROM sf_sessions WHERE token_hash = ${hashSessionToken(token)}`;
+      }
+    } catch (error: any) {
+      console.error('VELTRIX sign-out cleanup failed:', { message: error?.message, code: error?.code });
+    }
+    clearSessionCookie(req, res);
+    return res.json({ success: true });
+  });
 
 
   app.post('/api/agent/live-research', async (req, res) => {
@@ -847,12 +1028,27 @@ export async function createApp() {
         configured: Boolean(databaseConnectionString()),
         mode: databaseConnectionString() ? 'Neon Postgres' : 'session-only; Neon Postgres not connected'
       },
-      authentication: { enabled: false },
+      authentication: { enabled: true, provider: 'VELTRIX secure email and password sessions' },
       integrations: {
         brightData: { connected: getBrightDataConfig().configured, product: 'Fetch API' },
         livePageResearch: { available: Boolean(process.env.GEMINI_API_KEY) }
       }
     });
+  });
+
+  // All workspace APIs below this point require a valid server-side session.
+  app.use('/api', async (req: any, res: any, next: any) => {
+    try {
+      const user = await getRequestUser(req);
+      if (!user) {
+        return res.status(401).json({ error: 'Sign in to access the VELTRIX workspace.', code: 'AUTH_REQUIRED' });
+      }
+      req.veltrixUser = user;
+      return next();
+    } catch (error: any) {
+      console.error('VELTRIX API session guard failed:', { message: error?.message, code: error?.code });
+      return res.status(error?.status || 500).json({ error: 'Could not verify workspace access.' });
+    }
   });
 
   // API Route - Get all competitors

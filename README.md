@@ -13,6 +13,10 @@ VELTRIX is a competitive-intelligence workspace for competitor context, buying-s
 - Optional Bright Data Fetch API integration for four-page competitor scans (homepage, pricing, features and about)
 - Persisted competitor snapshots with exact-text pricing and feature comparisons across scans
 
+## VELTRIX access
+
+The Preview includes email/password account creation and sign-in backed by Neon Postgres. Passwords use salted scrypt hashes; browser sessions use random opaque tokens stored only as SHA-256 hashes in the database and delivered in HttpOnly, SameSite=Lax cookies. Workspace API routes require an active session. Login and registration have per-runtime attempt limits. Email verification, password reset, MFA and account-level tenant isolation are not implemented yet. The Preview currently uses a shared workspace dataset, so keep it to a controlled demonstration rather than untrusted public customer data.
+
 ## Data integrity
 
 The competitor, buying-signal, battlecard, alert and activity endpoints currently return seeded preview records. These are sample records and are not verified current market intelligence.

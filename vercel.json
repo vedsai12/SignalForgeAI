@@ -11,6 +11,18 @@
     },
     "api/brightdata/validate.ts": {
       "maxDuration": 30
+    },
+    "api/auth/login.ts": {
+      "maxDuration": 30
+    },
+    "api/auth/register.ts": {
+      "maxDuration": 30
+    },
+    "api/auth/session.ts": {
+      "maxDuration": 30
+    },
+    "api/auth/logout.ts": {
+      "maxDuration": 30
     }
   }
 }
